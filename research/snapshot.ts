@@ -13,7 +13,7 @@ const js = swap(await Bun.file(pub + "app.js").text(), [
   [`"Not in the ranking yet. Press Scan to add it."`, `"Not among the 1,000 most starred repos."`],
   [`Type owner/repo to scan a new one.`, ``],
 ]);
-const css = swap((await Bun.file(pub + "style.css").text()).replace(/@font-face \{.*\}\n/g, ""), [["height: 100vh; height: 100svh; max-height: 60rem;", "height: 46rem;"], ["width: min(100%, 100svh);", "width: 100%;"]]) + "\n#go { display: none; }\n.addr { user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; font-weight: 600; }\n";
+const css = swap((await Bun.file(pub + "style.css").text()).replace(/@font-face \{.*\}\n/g, ""), [["height: 100vh; height: 100svh; max-height: 60rem;", "height: 46rem;"], ["width: min(100%, 100svh);", "width: 100%;"]]) + "\n#go { display: none; }\n.addr { display: block; margin-top: .4rem; user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; font-weight: 600; }\n";
 if (/\d(s|d|l)?vh\b/.test(css)) throw new Error("the snapshot can't be sized to the window's height");
 const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
 const html = swap(page.replace(/<link rel="(preload|icon)"[^>]*>\n/g, "").replace(/<script>try\{.*<\/script>\n/, ""), [
