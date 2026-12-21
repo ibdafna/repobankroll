@@ -135,3 +135,9 @@ export async function clone(repo: string, dir: string, timeout = 40 * 60_000) {
   if (/not found|could not read Username|Authentication/i.test(r.err)) return "missing" as const;
   throw new Error(r.err.slice(0, 300) || "clone timed out");
 }
+
+// How big the codebase is today. Agents read more before they write in a big one, and the estimate allows for it.
+export async function countFiles(dir: string): Promise<number | undefined> {
+  const r = await run(["git", "-C", dir, "ls-tree", "-r", "--name-only", "HEAD"], { timeout: 5 * 60_000 });
+  return r.code === 0 ? r.out.split("\n").filter(Boolean).length || undefined : undefined;
+}

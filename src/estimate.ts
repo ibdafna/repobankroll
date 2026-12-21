@@ -9,8 +9,16 @@ type Model = {
   mix: { claude: Price; codex: Price };                 // share of tokens that are fresh, cache write, cache read, output
   named: Record<string, Record<string, number>>;        // "Tool|2026-4" -> how often each model was named that quarter
   fallback: Record<string, [string, string][]>;         // tool -> [from month, model], newest last
+  size: { split: number; small: number; large: number; smallRange: number[]; largeRange: number[] }; // research/size_factor.py
 };
 export const model: Model = await Bun.file(`${DATA}/model.json`).json();
+// Files in each ranked codebase, counted when the list was built; a new scan counts its own.
+const FILES: Record<string, number> = await Bun.file(`${DATA}/files.json`).json().catch(() => ({}));
+// The same change costs more in a big codebase, because the agent reads more of it first. Unknown size: no adjustment.
+export function sizeFactor(raw: Pick<RawScan, "repo" | "files">): number {
+  const n = raw.files ?? FILES[raw.repo.toLowerCase()];
+  return n ? (n < model.size.split ? model.size.small : model.size.large) : 1;
+}
 
 // The inks, grouped by who makes the model. `open` marks money whose exact model the commit did not name.
 export const FAMILIES: { maker: string; name: string; open?: true }[] = [
@@ -111,7 +119,7 @@ export function estimate(raw: RawScan): Detail {
   const models = new Map<string, { usd: number; tokens: number; commits: number }>(), tools = new Map<string, number>();
   const prs = new Map<string, Detail["prs"][0]>();
   let usd = 0, tokens = 0, guessed = 0, named = 0, branchOnly = 0;
-  const each = tokensPerCommit(raw.commits), size = new Map<number, number>();
+  const k = sizeFactor(raw), each = tokensPerCommit(raw.commits).map((t) => t * k), size = new Map<number, number>();
   for (const c of raw.commits) if (c.pr && !c.squash) size.set(c.pr, (size.get(c.pr) ?? 0) + 1);
   for (const [i, c] of raw.commits.entries()) {
     const t = each[i], month = c.date.slice(0, 7), w = 1 / c.det.marks.length;

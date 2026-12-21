@@ -34,7 +34,7 @@ async function render() {
   const data = {
     families: FAMILIES, rows: all.filter((e) => e.signed > 0).map(row),
     totals: { repos: all.length, top: TOP_COUNT, commits: sum((e) => e.commits), signed: sum((e) => e.signed), usd: sum((e) => e.usd), tokens: sum((e) => e.tokens), effort: sum((e) => e.effort), fam: FAMILIES.map((_, f) => sum((e) => e.fam[f])), named: sum((e) => e.named * e.signed), quiet: all.filter((e) => !e.signed).length },
-    model: { commit: model.commit, squash: model.squash, merge: model.merge, points: (model as any).points, records: (model as any).records, sources: (model as any).sources, mix: model.mix },
+    model: { commit: model.commit, squash: model.squash, merge: model.merge, points: (model as any).points, records: (model as any).records, sources: (model as any).sources, mix: model.mix, size: model.size, catch: (model as any).catch },
     updated: all.reduce((a, e) => (e.scannedAt > a ? e.scannedAt : a), ""),
   };
   const html = (await Bun.file(pub + "index.html").text()).replace("__DATA__", () => JSON.stringify(data).replace(/</g, "\\u003c"));

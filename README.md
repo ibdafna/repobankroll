@@ -23,6 +23,7 @@ There are no dependencies to install: Bun and git are enough. Settings are envir
 2. **Find the agent's mark** (`src/detect.ts`). Commit author, co-author trailers, tool footers, session links, and agent branch names. Squashing a pull request drops its branch name from git, so `src/branches.ts` asks GitHub's search for merged pull requests from `codex/`, `claude/` and the other agent branches. Review bots don't count, and neither do people who happen to be called Claude or Devin. A repo with no marks gets no number: undisclosed AI use is never guessed.
 3. **Measure the change.** Lines added and removed, leaving out lock files, vendored code, JSON, snapshots and other generated files.
 4. **Turn lines into tokens** (`src/estimate.ts`, `data/model.json`). The curve is fitted to public repos that publish their real token records with [Entire](https://github.com/entireio/cli). There are three curves: for a single commit, for a squashed pull request, and for a pull request whose commits are visible. The last one also uses the number of commits, which says more about the cost than the lines do.
+4b. **Allow for the codebase's size** (`research/size_factor.py`, `data/files.json`). An agent reads more of a big codebase before it changes anything. In the token records, the same change cost 1.26 times the curve in codebases of 300 files or more and 0.78 times in smaller ones, so each repo's estimate is multiplied by its size class. A new scan counts its own files.
 5. **Price it** (`src/prices.ts`). Official list prices, split into fresh input, cache writes, cache reads and output in the proportions the records show.
 
 A saved scan holds only what the commits showed. Tokens and dollars are worked out when the server starts, so a new price or a better curve applies without scanning again.
@@ -31,7 +32,7 @@ A saved scan holds only what the commits showed. Tokens and dollars are worked o
 
 One change can easily be off by a factor of four, and the page prints the range. Totals are steadier, but every repo shares the same curve, so an error in the curve moves all of them together. Trust the order of magnitude and the rough order of the ranking, not the last digits.
 
-- Many agent commits carry no mark, so every total is a floor on agent use.
+- Many agent commits carry no mark, so every total is a floor on agent use. `research/catch_rate.ts` measures how many: of 26,927 commits that Entire stamped as made in an agent session, 47 percent carry a mark we read (Claude Code 59, Codex 6).
 - Many marks name the tool but not the model. Those are priced on the same tool's named models that quarter, or on its default at the time, and each repo shows how many of its dollars rest on that.
 - Effort settings appear on well under one percent of agent commits, so they are not priced.
 - List price is not what anyone paid. Subscriptions and discounts are invisible from outside.
