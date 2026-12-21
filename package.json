@@ -1,0 +1,1 @@
+{ "name": "costbasis", "private": true, "type": "module", "scripts": { "start": "bun src/server.ts", "test": "bun test", "scan": "bun src/bulk.ts" } }

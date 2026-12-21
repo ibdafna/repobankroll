@@ -1,0 +1,51 @@
+# Costbasis
+
+One page that ranks GitHub repos by the AI tokens spent writing them, and what those tokens would cost at list price. It covers the 1,000 most starred repos and any public repo a visitor scans.
+
+## Run it
+
+    bun src/server.ts            # http://localhost:3000
+    bun test
+
+There are no dependencies to install: Bun and git are enough. Settings are environment variables, all optional:
+
+| Variable | What it does |
+| --- | --- |
+| `PORT`, `HOST` | Where to listen. 3000 and 0.0.0.0 by default |
+| `DATA_DIR` | Where scans are kept. `data` by default. Put it on a disk that lasts |
+| `WORK_DIR` | Where repos are copied during a scan. `/tmp` by default. Large repos need several GB |
+| `GITHUB_TOKEN` | Only for reading the star counts of scanned repos past GitHub's anonymous limit |
+| `TRUST_PROXY` | Set to 1 behind a proxy, so the limit of 10 scans an hour applies per visitor |
+
+## How a number is made
+
+1. **Read the history** (`src/git.ts`). A copy without file contents, from January 2025, default branch only. Merges belong to their pull request. A change that was cherry-picked or rebased counts once.
+2. **Find the agent's mark** (`src/detect.ts`). Commit author, co-author trailers, tool footers, session links, and agent branch names in merges. Review bots don't count, and neither do people who happen to be called Claude or Devin. A repo with no marks gets no number: undisclosed AI use is never guessed.
+3. **Measure the change.** Lines added and removed, leaving out lock files, vendored code, JSON, snapshots and other generated files.
+4. **Turn lines into tokens** (`src/estimate.ts`, `data/model.json`). The curve is fitted to public repos that publish their real token records with [Entire](https://github.com/entireio/cli). There are three curves: for a single commit, for a squashed pull request, and for a pull request whose commits are visible. The last one also uses the number of commits, which says more about the cost than the lines do.
+5. **Price it** (`src/prices.ts`). Official list prices, split into fresh input, cache writes, cache reads and output in the proportions the records show.
+
+A saved scan holds only what the commits showed. Tokens and dollars are worked out when the server starts, so a new price or a better curve applies without scanning again.
+
+## What the numbers are worth
+
+One change can easily be off by a factor of four, and the page prints the range. Totals are steadier, but every repo shares the same curve, so an error in the curve moves all of them together. Trust the order of magnitude and the rough order of the ranking, not the last digits.
+
+- Many agent commits carry no mark, so every total is a floor on agent use.
+- Many marks name the tool but not the model. Those are priced on the same tool's named models that quarter, or on its default at the time, and each repo shows how many of its dollars rest on that.
+- Effort settings appear on well under one percent of agent commits, so they are not priced.
+- List price is not what anyone paid. Subscriptions and discounts are invisible from outside.
+- The repos that publish token records are mostly small and keen on agents. They may not work the way a large project does.
+
+## Refresh the data
+
+    WORK_DIR=/big/disk bun src/bulk.ts list.txt 8      # scans each owner/name in the list that has no scan yet
+
+`data/top.json` is the list of the 1,000 most starred repos with their star counts. To scan a repo again, delete its file in `data/scans` first. ClickHouse and other very large repos need about 15 GB of free disk each.
+
+To refit the curves, run `research/extract_receipts.py` on a clone of each repo that publishes token records, with its checkpoint refs fetched, then:
+
+    python3 research/fit.py receipts/ calibration.json
+    bun research/build_model.ts calibration.json survey.json
+
+`research/council` holds the two independent reviews, by Codex and Antigravity, that the method is based on.

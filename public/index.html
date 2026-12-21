@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Costbasis: what open source cost to write</title>
+<meta name="description" content="The most starred repos on GitHub, ranked by the AI tokens spent writing them. Scan any public repo.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/hanken.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>try{const t=localStorage.getItem("light");if(t)document.documentElement.dataset.light=t}catch{}</script>
+</head>
+<body>
+<a class="skip" href="#ranking">Skip to the ranking</a>
+<header class="top">
+  <a class="name" href="/">Costbasis</a>
+  <nav>
+    <a href="#method">Method</a>
+    <button type="button" id="uv" aria-pressed="false">Ultraviolet</button>
+  </nav>
+</header>
+
+<main>
+  <div class="note">
+    <div class="left">
+      <section class="hero">
+        <h1>Stars are free. Tokens are not.</h1>
+        <p id="lede"></p>
+        <form id="find" role="search">
+          <label for="q">Find a repo, or paste any public one to scan it</label>
+          <div class="field"><input id="q" name="q" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/repo or a GitHub link"><button type="button" id="clear" hidden>Clear</button><button type="submit" id="go">Scan</button></div>
+          <p id="status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section id="ranking" aria-labelledby="rank-h">
+        <div class="bar">
+          <h2 id="rank-h">The ranking</h2>
+          <fieldset id="sort"><legend>Rank by</legend>
+            <label><input type="radio" name="sort" value="cost" checked><span>Cost</span></label>
+            <label><input type="radio" name="sort" value="stars"><span>Stars</span></label>
+            <label><input type="radio" name="sort" value="share"><span>Agent share</span></label>
+          </fieldset>
+        </div>
+        <ul id="key" aria-label="Ink colours by model"></ul>
+        <div class="cols" aria-hidden="true"><span></span><span>Repo</span><span>Spend by model</span><span class="r">Cost</span><span class="r">Tokens</span><span class="r">Agent commits</span><span class="r">Rank by stars</span></div>
+        <ol id="rows"></ol>
+        <button type="button" id="more">Show 50 more</button>
+      </section>
+    </div>
+
+    <aside class="plate" aria-live="off">
+      <canvas id="rosette" role="img" aria-label="Monthly spend drawn as an engraved rosette"></canvas>
+      <div class="value"><span id="v-name"></span><strong id="v-usd"></strong><span id="v-tok"></span></div>
+    </aside>
+  </div>
+
+  <section id="method" aria-labelledby="method-h">
+    <h2 id="method-h">How it is estimated</h2>
+    <div class="steps" id="steps"></div>
+    <div class="cal">
+      <div class="try">
+        <h3>Try one change</h3>
+        <p id="try-out" aria-live="polite"></p>
+        <label for="lines">Lines changed <output id="lines-v" for="lines"></output></label>
+        <input id="lines" type="range" min="0" max="100" value="55">
+        <label for="mod">Model</label>
+        <select id="mod"></select>
+      </div>
+      <figure>
+        <canvas id="scatter" role="img" aria-label="Scatter plot of recorded agent work: lines changed against tokens used"></canvas>
+        <figcaption id="cal-cap"></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="limits" aria-labelledby="limits-h">
+    <h2 id="limits-h">What this does not count</h2>
+    <dl id="limits-l"></dl>
+  </section>
+</main>
+<footer><p id="foot"></p></footer>
+<script id="data" type="application/json">__DATA__</script>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

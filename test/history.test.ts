@@ -1,0 +1,47 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { $ } from "bun";
+import { readHistory } from "../src/git";
+import { estimate, tokensOf, tokensPerCommit } from "../src/estimate";
+
+// A small repo with every shape the scanner has to tell apart, cloned the way the scanner clones GitHub.
+async function fixture() {
+  const src = mkdtempSync(tmpdir() + "/src-"), dst = mkdtempSync(tmpdir() + "/dst-") + "/r.git";
+  const g = (...a: string[]) => $`git -C ${src} -c user.name=Ada -c user.email=ada@example.com -c commit.gpgsign=false ${a}`.quiet();
+  const commit = async (file: string, lines: number, msg: string) => { await Bun.write(`${src}/${file}`, Array.from({ length: lines }, (_, i) => `${file} ${i}`).join("\n") + "\n"); await g("add", "-A"); await g("commit", "-q", "-m", msg); };
+  const by = "\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
+  await g("init", "-q", "-b", "main"); await g("config", "uploadpack.allowFilter", "true"); await g("config", "uploadpack.allowAnySHA1InWant", "true");
+  await commit("a.ts", 10, "human work");
+  await commit("b.ts", 20, "feat: squash (#7)" + by);
+  await commit("package-lock.json", 5000, "chore: lockfile only" + by);
+  await g("checkout", "-q", "-b", "codex/fix"); await commit("c.ts", 5, "unsigned work on an agent branch"); await commit("d.ts", 7, "signed work in the same pull request" + by);
+  await g("checkout", "-q", "main"); await commit("e.ts", 3, "more human work"); await g("merge", "-q", "--no-ff", "codex/fix", "-m", "Merge pull request #9 from ada/codex/fix");
+  await $`git clone -q --bare --single-branch --no-tags --filter=blob:none file://${src} ${dst}`.quiet();
+  return dst;
+}
+
+test("reads signatures, pull requests and sizes from a partial clone", async () => {
+  const h = await readHistory(await fixture());
+  expect(h.total).toBe(6);
+  const got = Object.fromEntries(h.commits.map((c) => [c.subject.split(" ").slice(0, 2).join(" "), [c.lines, c.pr, c.squash, c.det.evidence]]));
+  expect(got).toEqual({
+    "feat: squash": [20, 7, true, "model"], "chore: lockfile": [0, null, false, "model"],
+    "unsigned work": [5, 9, false, "branch"], "signed work": [7, 9, false, "model"],
+  });
+  const d = estimate({ repo: "a/b", scannedAt: "", ...h });
+  expect(d.signed).toBe(4);
+  expect(d.fam.reduce((a, b) => a + b)).toBeCloseTo(d.usd, 6);
+  expect(d.months.flat().reduce((a, b) => a + b)).toBeCloseTo(d.usd, 6);
+  expect(d.prs.find((p) => p.pr === 9)?.commits).toBe(2);
+});
+test("bigger changes cost more, but far less than in proportion", () => {
+  const t = (lines: number) => tokensOf({ lines, squash: true });
+  expect(t(1000)).toBeGreaterThan(t(100)); expect(t(1000)).toBeLessThan(t(100) * 10); expect(t(1e6)).toBe(t(8000));
+});
+test("a pull request merged commit by commit is one change: more commits cost more, but less than one by one", () => {
+  const make = (n: number, pr: number | null) => Array.from({ length: n }, (_, i) => ({ sha: String(i), date: "2026-10-01", subject: "", pr, squash: false, det: { marks: [], evidence: "model", effort: null }, lines: 400 / n, files: 1 }) as any);
+  const sum = (n: number, pr: number | null) => tokensPerCommit(make(n, pr)).reduce((a, b) => a + b, 0);
+  expect(sum(8, 3)).toBeGreaterThan(sum(2, 3)); expect(sum(8, 3)).toBeLessThan(sum(8, null));
+  expect(sum(80, 3)).toBeCloseTo(sum(80, null), 0); // imported history stays separate commits
+});
