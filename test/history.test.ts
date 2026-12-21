@@ -50,6 +50,9 @@ test("a maker's own tool counts as that maker's even when the model is missing",
   const maker = (m: string | null, tool: string) => FAMILIES[familyOf(m, tool)].maker;
   expect(maker(null, "Codex")).toBe("OpenAI");
   expect(maker(null, "Claude Code")).toBe("Anthropic");
+  expect(maker(null, "Jules")).toBe("Google");
+  expect(["gemini-4-neon", "gemini-4", "gemini-3.1-pro"].map((m) => FAMILIES[familyOf(m, "Gemini CLI")].name)).toEqual(["Gemini 4 Neon", "Other Gemini 4", "Gemini 3, 2.5"]);
+  expect(maker("grok-4.6", "Cursor")).toBe("Other makers");
   expect(maker(null, "Copilot")).toBe("Maker unknown");
   expect(maker("claude-opus-5.5", "Codex")).toBe("Anthropic"); // the named model wins over the tool
   expect(["gpt-6.3-astra", "gpt-6", "gpt-5.6-sol"].map((m) => FAMILIES[familyOf(m, "Codex")].name)).toEqual(["GPT-6 Astra", "Other GPT-6", "GPT-5"]);

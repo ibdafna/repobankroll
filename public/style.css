@@ -2,13 +2,13 @@
 @font-face { font-family: "Hanken Grotesk"; src: url(/fonts/hanken.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 :root, :root[data-light="day"] { color-scheme: light;
   --paper: #e6ece7; --lift: #eff4f0; --tint: #dce4de; --ink: #0f1d17; --soft: #3f5449; --hair: #b8c7bd; --rule: #7e9487; --serial: #b92824;
-  --ink0: #613da1; --ink1: #b0307f; --ink2: #a069cc; --ink3: #7a62a8; --ink4: #0b5a70; --ink5: #127648; --ink6: #5f8f1c; --ink7: #0a7d8c; --ink8: #a5690b; --ink9: #c4492a; --ink10: #6b706d; }
+  --ink0: #613da1; --ink1: #b0307f; --ink2: #a069cc; --ink3: #7a62a8; --ink4: #0b5a70; --ink5: #17804e; --ink6: #5f8f1c; --ink7: #0a7d8c; --ink8: #6b4200; --ink9: #b8670a; --ink10: #988300; --ink11: #83683a; --ink12: #c4492a; --ink13: #6b706d; }
 @media (prefers-color-scheme: dark) { :root:not([data-light="day"]) { color-scheme: dark;
   --paper: #0b111e; --lift: #152138; --tint: #10192b; --ink: #e6eef9; --soft: #98aecb; --hair: #22355a; --rule: #3d588a; --serial: #ff5a64;
-  --ink0: #ab7dff; --ink1: #ff6fc2; --ink2: #e6c2ff; --ink3: #a08fd6; --ink4: #12c9dd; --ink5: #2fbf74; --ink6: #b4ef7a; --ink7: #3b8fa6; --ink8: #f5b83d; --ink9: #ff6e4e; --ink10: #969b98; } }
+  --ink0: #ab7dff; --ink1: #ff6fc2; --ink2: #e6c2ff; --ink3: #a08fd6; --ink4: #12c9dd; --ink5: #2fbf74; --ink6: #b4ef7a; --ink7: #4aa5bd; --ink8: #ffb02e; --ink9: #ffe39a; --ink10: #b98a2a; --ink11: #cfae6a; --ink12: #ff6e4e; --ink13: #969b98; } }
 :root[data-light="uv"] { color-scheme: dark;
   --paper: #0b111e; --lift: #152138; --tint: #10192b; --ink: #e6eef9; --soft: #98aecb; --hair: #22355a; --rule: #3d588a; --serial: #ff5a64;
-  --ink0: #ab7dff; --ink1: #ff6fc2; --ink2: #e6c2ff; --ink3: #a08fd6; --ink4: #12c9dd; --ink5: #2fbf74; --ink6: #b4ef7a; --ink7: #3b8fa6; --ink8: #f5b83d; --ink9: #ff6e4e; --ink10: #969b98; }
+  --ink0: #ab7dff; --ink1: #ff6fc2; --ink2: #e6c2ff; --ink3: #a08fd6; --ink4: #12c9dd; --ink5: #2fbf74; --ink6: #b4ef7a; --ink7: #4aa5bd; --ink8: #ffb02e; --ink9: #ffe39a; --ink10: #b98a2a; --ink11: #cfae6a; --ink12: #ff6e4e; --ink13: #969b98; }
 * { box-sizing: border-box; margin: 0; }
 html { background: var(--paper); scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
@@ -56,6 +56,8 @@ main { overflow-x: clip; }
 #key i, .dot::before { content: ""; display: inline-block; width: 1.1rem; height: .6rem; margin-right: .45rem; background: var(--c); }
 .un { background: repeating-linear-gradient(115deg, var(--c) 0 1.5px, transparent 1.5px 4px) !important; }
 .un.any { background: repeating-linear-gradient(65deg, var(--c) 0 1.5px, transparent 1.5px 4px) !important; }
+/* In the key every stripe is whole: upright stripes, slanted together, so no corner is cut. */
+#key .un { width: 17.5px; background: repeating-linear-gradient(90deg, var(--c) 0 1.5px, transparent 1.5px 4px) !important; transform: skewX(-25deg); } #key .un.any { transform: skewX(25deg); }
 .cols, .row { display: grid; grid-template-columns: 2.4rem minmax(11rem, 1.9fr) minmax(4rem, .9fr) 4.9rem 3.9rem 4.5rem 4.8rem; gap: 0 .75rem; align-items: center; width: 100%; text-align: left; }
 .cols { font-size: .875rem; line-height: 1.2; color: var(--soft); padding: .55rem .5rem; align-items: end; background: var(--tint); border-top: 1px solid var(--rule); } .r { text-align: right; }
 #rows { list-style: none; padding: 0; border-top: 1px solid var(--rule); } #rows li { border-bottom: 1px solid var(--hair); background: var(--paper); }

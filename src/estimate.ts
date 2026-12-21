@@ -16,21 +16,24 @@ export const model: Model = await Bun.file(`${DATA}/model.json`).json();
 export const FAMILIES: { maker: string; name: string; open?: true }[] = [
   { maker: "Anthropic", name: "Opus" }, { maker: "Anthropic", name: "Fable" }, { maker: "Anthropic", name: "Sonnet, Haiku" }, { maker: "Anthropic", name: "Claude Code, model not named", open: true },
   { maker: "OpenAI", name: "GPT-6 Astra" }, { maker: "OpenAI", name: "Other GPT-6" }, { maker: "OpenAI", name: "GPT-5" }, { maker: "OpenAI", name: "Codex, model not named", open: true },
-  { maker: "Google", name: "Gemini" }, { maker: "Other makers", name: "Grok, DeepSeek, GLM" },
+  { maker: "Google", name: "Gemini 4 Neon" }, { maker: "Google", name: "Other Gemini 4" }, { maker: "Google", name: "Gemini 3, 2.5" }, { maker: "Google", name: "Google tools, model not named", open: true },
+  { maker: "Other makers", name: "Grok, DeepSeek, GLM" },
   { maker: "Maker unknown", name: "Copilot, Cursor, etc.", open: true },
 ];
 // Without a model, a maker's own tool still says whose model ran. Where such commits do name one, it is the maker's own 99 times in 100.
-const OWN_TOOL: Record<string, number> = { "Claude Code": 3, Codex: 7, "Gemini CLI": 8, Jules: 8 };
+const OWN_TOOL: Record<string, number> = { "Claude Code": 3, Codex: 7, "Gemini CLI": 11, Jules: 11 };
 export function familyOf(m: string | null, tool: string): number {
-  if (!m) return OWN_TOOL[tool] ?? 10;
+  if (!m) return OWN_TOOL[tool] ?? 13;
   if (m.startsWith("claude-opus")) return 0;
   if (/^claude-(fable|mythos)/.test(m)) return 1;
   if (m.startsWith("claude")) return 2;
   if (/^gpt-6.*astra/.test(m)) return 4;
   if (m.startsWith("gpt-6")) return 5;
   if (m.startsWith("gpt")) return 6;
-  if (m.startsWith("gemini")) return 8;
-  return 9;
+  if (m === "gemini-4-neon") return 8;
+  if (m.startsWith("gemini-4")) return 9;
+  if (m.startsWith("gemini")) return 10;
+  return 12;
 }
 
 // A version without its own list price takes the closest listed price in its family.
