@@ -48,4 +48,6 @@ To refit the curves, run `research/extract_receipts.py` on a clone of each repo 
     python3 research/fit.py receipts/ calibration.json
     bun research/build_model.ts calibration.json survey.json
 
+`bun research/snapshot.ts out.html`, with the server running, writes the whole ranking as one file that needs no server. It can't scan.
+
 `research/council` holds the two independent reviews, by Codex and Antigravity, that the method is based on.
