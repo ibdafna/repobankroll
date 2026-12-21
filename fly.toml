@@ -6,7 +6,7 @@ primary_region = "iad"
 
 [env]
   PORT = "8080"
-  TRUST_PROXY = "1"
+  TRUST_PROXY = "fly"
   DATA_DIR = "/data/costbasis"
   WORK_DIR = "/data/work"
 

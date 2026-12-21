@@ -19,6 +19,7 @@ async function pump() {
     })();
   }
 }
+const PROXY_HEADER = ({ fly: "fly-client-ip", cloudflare: "cf-connecting-ip" } as Record<string, string>)[process.env.TRUST_PROXY ?? ""]; // TRUST_PROXY=fly or cloudflare
 const recent = new Map<string, number[]>(); // address -> times of its scans in the last hour
 function allowed(ip: string) {
   const now = Date.now(), t = (recent.get(ip) ?? []).filter((x) => now - x < 3600_000);
@@ -61,7 +62,8 @@ const server = Bun.serve({
         if (known && Date.now() - +new Date(known.scannedAt) < 86400_000) return json({ repo: known.repo, state: "done" });
         if (job && !["done", "failed"].includes(job.state)) return json(job);
         if (queue.length >= 50) return json({ error: "Many scans are waiting. Try again in a few minutes." }, 503);
-        const ip = (process.env.TRUST_PROXY && (req.headers.get("cf-connecting-ip") ?? req.headers.get("fly-client-ip"))) || srv.requestIP(req)?.address || "";
+        // Trust only the header the proxy in front sets: a visitor can send any header, and a forged one would dodge the limit.
+        const ip = (PROXY_HEADER && req.headers.get(PROXY_HEADER)) || srv.requestIP(req)?.address || "";
         if (!allowed(ip)) return json({ error: "That is ten scans in an hour. Try again later." }, 429);
         const j: Job = { repo: known?.repo ?? repo, state: "waiting" }; jobs.set(key, j); queue.push(j); pump();
         return json(j, 202);

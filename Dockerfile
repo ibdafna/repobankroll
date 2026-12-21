@@ -5,6 +5,6 @@ COPY package.json start.sh ./
 COPY src src
 COPY public public
 COPY data data
-ENV PORT=8080 TRUST_PROXY=1 DATA_DIR=/data/costbasis WORK_DIR=/data/work
+ENV PORT=8080 TRUST_PROXY=fly DATA_DIR=/data/costbasis WORK_DIR=/data/work
 EXPOSE 8080
 CMD ["./start.sh"]

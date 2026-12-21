@@ -15,7 +15,7 @@ There are no dependencies to install: Bun and git are enough. Settings are envir
 | `DATA_DIR` | Where scans are kept. `data` by default. Put it on a disk that lasts |
 | `WORK_DIR` | Where repos are copied during a scan. `/tmp` by default. Large repos need several GB |
 | `GITHUB_TOKEN` | Reads star counts and pull request branch names past GitHub's anonymous limit (10 searches a minute, shared by everyone on the same address). Needed in production |
-| `TRUST_PROXY` | Set to 1 behind a proxy, so the limit of 10 scans an hour applies per visitor |
+| `TRUST_PROXY` | `fly` on Fly, `cloudflare` behind Cloudflare: which proxy header names the visitor, so the limit of 10 scans an hour applies per visitor. Only the named proxy's header is trusted |
 
 ## How a number is made
 
