@@ -8,12 +8,12 @@ const round = (_: string, v: unknown) => (typeof v === "number" ? +v.toPrecision
 for (const r of rows) { const x = await fetch(`${base}/api/repo/${r.r}`); if (!x.ok) throw new Error(r.r); details[r.r] = await x.json(); }
 const js = swap(await Bun.file(pub + "app.js").text(), [
   [`await fetch("/api/repo/" + r.r).then((x) => { if (!x.ok) throw 0; return x.json(); })`, `DETAILS[r.r]`],
-  [`el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })`, `gh.slice(8)`],
+  [`el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })`, `el("span", { className: "addr", textContent: gh })`],
   [`el("a", { href: p.pr ? \`\${gh}/pull/\${p.pr}\` : \`\${gh}/commit/\${p.sha}\`, target: "_blank", rel: "noopener", textContent:`, `el("span", { textContent:`],
   [`"Not in the ranking yet. Press Scan to add it."`, `"Not among the 1,000 most starred repos."`],
   [`Type owner/repo to scan a new one.`, ``],
 ]);
-const css = swap((await Bun.file(pub + "style.css").text()).replace(/@font-face \{.*\}\n/g, ""), [["height: 100vh; height: 100svh; max-height: 60rem;", "height: 46rem;"], ["width: min(100%, 100svh);", "width: 100%;"]]) + "\n#go { display: none; }\n";
+const css = swap((await Bun.file(pub + "style.css").text()).replace(/@font-face \{.*\}\n/g, ""), [["height: 100vh; height: 100svh; max-height: 60rem;", "height: 46rem;"], ["width: min(100%, 100svh);", "width: 100%;"]]) + "\n#go { display: none; }\n.addr { user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; font-weight: 600; }\n";
 if (/\d(s|d|l)?vh\b/.test(css)) throw new Error("the snapshot can't be sized to the window's height");
 const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
 const html = swap(page.replace(/<link rel="(preload|icon)"[^>]*>\n/g, "").replace(/<script>try\{.*<\/script>\n/, ""), [

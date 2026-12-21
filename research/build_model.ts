@@ -6,8 +6,9 @@ for (const [k, v] of Object.entries<any>(survey.mix)) {
   const [tool, m] = k.split("|"), q = `${tool}|${m.slice(0, 4)}-${Math.ceil(+m.slice(5) / 3)}`;
   for (const [a, c] of Object.entries<number>(v)) (quarter[q] ??= {})[a] = (quarter[q][a] ?? 0) + c;
 }
+// A bare "GPT-5" in 2026 says nothing about the model: see dollarsPerToken in src/estimate.ts.
 for (const [k, v] of Object.entries<any>(quarter)) {
-  const n = Object.fromEntries(Object.entries<number>(v).filter(([m]) => m !== "?").map(([m, c]) => [m, Math.round(c * 10) / 10]));
+  const n = Object.fromEntries(Object.entries<number>(v).filter(([m]) => m !== "?" && !(m === "gpt-5" && k.split("|")[1] >= "2026")).map(([m, c]) => [m, Math.round(c * 10) / 10]));
   if (Object.values(n).reduce((a, b) => a + b, 0) >= 20) named[k] = n;
 }
 // What each tool ran by default when a commit does not say. From the council's dated table; mixed "auto" routing takes its main model.

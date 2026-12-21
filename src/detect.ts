@@ -109,7 +109,8 @@ const BRANCHES: [RegExp, string][] = [
   [/^codex\//i, "Codex"], [/^claude\//i, "Claude Code"], [/^copilot\//i, "Copilot"],
   [/^cursor\//i, "Cursor"], [/^devin\//i, "Devin"], [/^jules[-/]/i, "Jules"],
 ];
+export const toolOfBranchName = (b: string): string | null => BRANCHES.find(([re]) => re.test(b))?.[1] ?? null;
 export function toolOfBranch(subject: string): string | null {
   const b = subject.match(/^Merge pull request #\d+ from [^/\s]+\/(\S+)/)?.[1];
-  return (b && BRANCHES.find(([re]) => re.test(b))?.[1]) || null;
+  return b ? toolOfBranchName(b) : null;
 }

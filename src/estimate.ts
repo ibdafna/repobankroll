@@ -50,6 +50,8 @@ export const priceOf = (m: string): Price => PRICES[m] ?? PRICES[NEAREST.find(([
 const dot = (mix: Price, p: Price) => (mix[0] * p[0] + mix[1] * p[1] + mix[2] * p[2] + mix[3] * p[3]) / 1e6;
 const rateCache = new Map<string, number>();
 export function dollarsPerToken(tool: string, m: string | null, month: string): number {
+  // Codex calls itself GPT-5 whatever it runs: none of 2,600 recorded Codex commits from 2026 ran the first GPT-5. From GPT-5.2 on, a bare "GPT-5" is priced as Codex's default that month.
+  if (m === "gpt-5" && month >= "2025-12") return dollarsPerToken(tool, model.fallback.Codex.filter(([from]) => from <= month).at(-1)![1], month);
   const key = `${tool}|${m}|${m ? "" : month}`;
   let r = rateCache.get(key);
   if (r !== undefined) return r;

@@ -12,7 +12,7 @@ async function fixture() {
   const commit = async (file: string, lines: number, msg: string) => { await Bun.write(`${src}/${file}`, Array.from({ length: lines }, (_, i) => `${file} ${i}`).join("\n") + "\n"); await g("add", "-A"); await g("commit", "-q", "-m", msg); };
   const by = "\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
   await g("init", "-q", "-b", "main"); await g("config", "uploadpack.allowFilter", "true"); await g("config", "uploadpack.allowAnySHA1InWant", "true");
-  await commit("a.ts", 10, "human work");
+  await commit("a.ts", 10, "human work"); await commit("f.ts", 4, "fix: squashed from an agent branch (#8)");
   await commit("b.ts", 20, "feat: squash (#7)" + by);
   await commit("package-lock.json", 5000, "chore: lockfile only" + by);
   await g("checkout", "-q", "-b", "codex/fix"); await commit("c.ts", 5, "unsigned work on an agent branch"); await commit("d.ts", 7, "signed work in the same pull request" + by);
@@ -23,7 +23,7 @@ async function fixture() {
 
 test("reads signatures, pull requests and sizes from a partial clone", async () => {
   const h = await readHistory(await fixture());
-  expect(h.total).toBe(6);
+  expect(h.total).toBe(7);
   const got = Object.fromEntries(h.commits.map((c) => [c.subject.split(" ").slice(0, 2).join(" "), [c.lines, c.pr, c.squash, c.det.evidence]]));
   expect(got).toEqual({
     "feat: squash": [20, 7, true, "model"], "chore: lockfile": [0, null, false, "model"],
@@ -34,6 +34,14 @@ test("reads signatures, pull requests and sizes from a partial clone", async () 
   expect(d.fam.reduce((a, b) => a + b)).toBeCloseTo(d.usd, 6);
   expect(d.months.flat().reduce((a, b) => a + b)).toBeCloseTo(d.usd, 6);
   expect(d.prs.find((p) => p.pr === 9)?.commits).toBe(2);
+});
+test("a squashed pull request takes its branch's tool from GitHub, unless the commit already says more", async () => {
+  const dir = await fixture(), unsigned = (await readHistory(dir)).commits.some((c) => c.pr === 8);
+  const h = await readHistory(dir, true, () => {}, { 7: "Codex", 8: "Codex" });
+  const mark = (pr: number) => h.commits.find((c) => c.pr === pr)?.det;
+  expect(unsigned).toBe(false);
+  expect(mark(8)).toEqual({ marks: [{ tool: "Codex", model: null }], evidence: "branch", effort: null });
+  expect(mark(7)?.marks[0].model).toBe("claude-opus-5.5");
 });
 test("bigger changes cost more, but far less than in proportion", () => {
   const t = (lines: number) => tokensOf({ lines, squash: true });

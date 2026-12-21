@@ -34,7 +34,7 @@ const prOf = (s: string) => +(s.match(/\(#(\d+)\)\s*$/)?.[1] ?? s.match(/^(?:Mer
 
 type Raw = { sha: string; parents: string[]; date: string; author: string; subject: string; body: string; pr: number | null; branchTool: string | null };
 
-export async function readHistory(dir: string, withSizes = true, onCount: (n: number) => void = () => {}): Promise<History> {
+export async function readHistory(dir: string, withSizes = true, onCount: (n: number) => void = () => {}, pulls: Record<number, string> = {}): Promise<History> {
   const log = await run(["git", "-C", dir, "-c", "core.quotePath=false", "log", "--no-mailmap", "--date=short", "--format=%x01%H%x02%P%x02%cd%x02%an <%ae>%x02%B", "HEAD"]);
   const all = new Map<string, Raw>();
   const order: Raw[] = [];
@@ -76,6 +76,7 @@ export async function readHistory(dir: string, withSizes = true, onCount: (n: nu
     if (/\[bot\]|-bot\b|\bbot@/i.test(c.author) && !detect(c.author, "")) bots++;
     if (/^Revert "/.test(c.subject)) continue;
     let det = detect(c.author, c.body);
+    c.branchTool ??= (c.pr && pulls[c.pr]) || null; // a squashed pull request: git lost the branch name, GitHub kept it
     if (!det && c.branchTool && !/\[bot\]/.test(c.author)) det = { marks: [{ tool: c.branchTool, model: null }], evidence: "branch", effort: null };
     if (!det) continue;
     // The same change cherry-picked or rebased twice is counted once.

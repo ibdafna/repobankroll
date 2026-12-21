@@ -14,13 +14,13 @@ There are no dependencies to install: Bun and git are enough. Settings are envir
 | `PORT`, `HOST` | Where to listen. 3000 and 0.0.0.0 by default |
 | `DATA_DIR` | Where scans are kept. `data` by default. Put it on a disk that lasts |
 | `WORK_DIR` | Where repos are copied during a scan. `/tmp` by default. Large repos need several GB |
-| `GITHUB_TOKEN` | Only for reading the star counts of scanned repos past GitHub's anonymous limit |
+| `GITHUB_TOKEN` | Reads star counts and pull request branch names past GitHub's anonymous limit (10 searches a minute, shared by everyone on the same address). Needed in production |
 | `TRUST_PROXY` | Set to 1 behind a proxy, so the limit of 10 scans an hour applies per visitor |
 
 ## How a number is made
 
 1. **Read the history** (`src/git.ts`). A copy without file contents, from January 2025, default branch only. Merges belong to their pull request. A change that was cherry-picked or rebased counts once.
-2. **Find the agent's mark** (`src/detect.ts`). Commit author, co-author trailers, tool footers, session links, and agent branch names in merges. Review bots don't count, and neither do people who happen to be called Claude or Devin. A repo with no marks gets no number: undisclosed AI use is never guessed.
+2. **Find the agent's mark** (`src/detect.ts`). Commit author, co-author trailers, tool footers, session links, and agent branch names. Squashing a pull request drops its branch name from git, so `src/branches.ts` asks GitHub's search for merged pull requests from `codex/`, `claude/` and the other agent branches. Review bots don't count, and neither do people who happen to be called Claude or Devin. A repo with no marks gets no number: undisclosed AI use is never guessed.
 3. **Measure the change.** Lines added and removed, leaving out lock files, vendored code, JSON, snapshots and other generated files.
 4. **Turn lines into tokens** (`src/estimate.ts`, `data/model.json`). The curve is fitted to public repos that publish their real token records with [Entire](https://github.com/entireio/cli). There are three curves: for a single commit, for a squashed pull request, and for a pull request whose commits are visible. The last one also uses the number of commits, which says more about the cost than the lines do.
 5. **Price it** (`src/prices.ts`). Official list prices, split into fresh input, cache writes, cache reads and output in the proportions the records show.
