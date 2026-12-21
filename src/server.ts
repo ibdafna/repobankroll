@@ -32,7 +32,7 @@ async function render() {
   const all = getRanked(), sum = (f: (e: (typeof all)[0]) => number) => all.reduce((a, e) => a + f(e), 0);
   const data = {
     families: FAMILIES, rows: all.filter((e) => e.signed > 0).map(row),
-    totals: { repos: all.length, top: TOP_COUNT, commits: sum((e) => e.commits), signed: sum((e) => e.signed), usd: sum((e) => e.usd), tokens: sum((e) => e.tokens), effort: sum((e) => e.effort), named: sum((e) => e.named * e.signed), quiet: all.filter((e) => !e.signed).length },
+    totals: { repos: all.length, top: TOP_COUNT, commits: sum((e) => e.commits), signed: sum((e) => e.signed), usd: sum((e) => e.usd), tokens: sum((e) => e.tokens), effort: sum((e) => e.effort), fam: FAMILIES.map((_, f) => sum((e) => e.fam[f])), named: sum((e) => e.named * e.signed), quiet: all.filter((e) => !e.signed).length },
     model: { commit: model.commit, squash: model.squash, merge: model.merge, points: (model as any).points, records: (model as any).records, sources: (model as any).sources, mix: model.mix },
     updated: all.reduce((a, e) => (e.scannedAt > a ? e.scannedAt : a), ""),
   };

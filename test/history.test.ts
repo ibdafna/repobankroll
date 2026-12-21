@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { $ } from "bun";
 import { readHistory } from "../src/git";
-import { estimate, tokensOf, tokensPerCommit } from "../src/estimate";
+import { estimate, FAMILIES, familyOf, tokensOf, tokensPerCommit } from "../src/estimate";
 
 // A small repo with every shape the scanner has to tell apart, cloned the way the scanner clones GitHub.
 async function fixture() {
@@ -44,4 +44,13 @@ test("a pull request merged commit by commit is one change: more commits cost mo
   const sum = (n: number, pr: number | null) => tokensPerCommit(make(n, pr)).reduce((a, b) => a + b, 0);
   expect(sum(8, 3)).toBeGreaterThan(sum(2, 3)); expect(sum(8, 3)).toBeLessThan(sum(8, null));
   expect(sum(80, 3)).toBeCloseTo(sum(80, null), 0); // imported history stays separate commits
+});
+
+test("a maker's own tool counts as that maker's even when the model is missing", () => {
+  const maker = (m: string | null, tool: string) => FAMILIES[familyOf(m, tool)].maker;
+  expect(maker(null, "Codex")).toBe("OpenAI");
+  expect(maker(null, "Claude Code")).toBe("Anthropic");
+  expect(maker(null, "Copilot")).toBe("Maker unknown");
+  expect(maker("claude-opus-5.5", "Codex")).toBe("Anthropic"); // the named model wins over the tool
+  expect(["gpt-6.3-astra", "gpt-6", "gpt-5.6-sol"].map((m) => FAMILIES[familyOf(m, "Codex")].name)).toEqual(["GPT-6 Astra", "Other GPT-6", "GPT-5"]);
 });

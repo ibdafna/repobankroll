@@ -12,16 +12,25 @@ type Model = {
 };
 export const model: Model = await Bun.file(`${DATA}/model.json`).json();
 
-export const FAMILIES = ["Claude Opus", "Claude Fable", "Claude Sonnet, Haiku", "GPT", "Gemini", "Other models", "Model not named"] as const;
-export const NOT_NAMED = 6;
-export function familyOf(m: string | null): number {
-  if (!m) return NOT_NAMED;
+// The inks, grouped by who makes the model. `open` marks money whose exact model the commit did not name.
+export const FAMILIES: { maker: string; name: string; open?: true }[] = [
+  { maker: "Anthropic", name: "Opus" }, { maker: "Anthropic", name: "Fable" }, { maker: "Anthropic", name: "Sonnet, Haiku" }, { maker: "Anthropic", name: "Claude Code, model not named", open: true },
+  { maker: "OpenAI", name: "GPT-6 Astra" }, { maker: "OpenAI", name: "Other GPT-6" }, { maker: "OpenAI", name: "GPT-5" }, { maker: "OpenAI", name: "Codex, model not named", open: true },
+  { maker: "Google", name: "Gemini" }, { maker: "Other makers", name: "Grok, DeepSeek, GLM" },
+  { maker: "Maker unknown", name: "Copilot, Cursor, etc.", open: true },
+];
+// Without a model, a maker's own tool still says whose model ran. Where such commits do name one, it is the maker's own 99 times in 100.
+const OWN_TOOL: Record<string, number> = { "Claude Code": 3, Codex: 7, "Gemini CLI": 8, Jules: 8 };
+export function familyOf(m: string | null, tool: string): number {
+  if (!m) return OWN_TOOL[tool] ?? 10;
   if (m.startsWith("claude-opus")) return 0;
   if (/^claude-(fable|mythos)/.test(m)) return 1;
   if (m.startsWith("claude")) return 2;
-  if (m.startsWith("gpt")) return 3;
-  if (m.startsWith("gemini")) return 4;
-  return 5;
+  if (/^gpt-6.*astra/.test(m)) return 4;
+  if (m.startsWith("gpt-6")) return 5;
+  if (m.startsWith("gpt")) return 6;
+  if (m.startsWith("gemini")) return 8;
+  return 9;
 }
 
 // A version without its own list price takes the closest listed price in its family.
@@ -96,15 +105,15 @@ export function estimate(raw: RawScan): Detail {
   const fam = FAMILIES.map(() => 0), months = Array.from({ length: MONTHS }, () => FAMILIES.map(() => 0));
   const models = new Map<string, { usd: number; tokens: number; commits: number }>(), tools = new Map<string, number>();
   const prs = new Map<string, Detail["prs"][0]>();
-  let usd = 0, tokens = 0, named = 0, branchOnly = 0;
+  let usd = 0, tokens = 0, guessed = 0, named = 0, branchOnly = 0;
   const each = tokensPerCommit(raw.commits), size = new Map<number, number>();
   for (const c of raw.commits) if (c.pr && !c.squash) size.set(c.pr, (size.get(c.pr) ?? 0) + 1);
   for (const [i, c] of raw.commits.entries()) {
     const t = each[i], month = c.date.slice(0, 7), w = 1 / c.det.marks.length;
     let cost = 0;
     for (const m of c.det.marks) {
-      const d = t * w * dollarsPerToken(m.tool, m.model, month), f = familyOf(m.model);
-      cost += d; fam[f] += d;
+      const d = t * w * dollarsPerToken(m.tool, m.model, month), f = familyOf(m.model, m.tool);
+      cost += d; fam[f] += d; if (!m.model) guessed += d;
       const mi = monthIndex(c.date); if (mi >= 0 && mi < MONTHS) months[mi][f] += d;
       const k = m.model ?? `${m.tool}, model not named`, e = models.get(k) ?? { usd: 0, tokens: 0, commits: 0 };
       e.usd += d; e.tokens += t * w; e.commits += w; models.set(k, e);
@@ -122,6 +131,6 @@ export function estimate(raw: RawScan): Detail {
     models: [...models].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.usd - a.usd).slice(0, 12),
     tools: [...tools].map(([name, commits]) => ({ name, commits })).sort((a, b) => b.commits - a.commits).slice(0, 6),
     prs: list.sort((a, b) => b.usd - a.usd).slice(0, 10), perPr: { count: withPr.length, median: withPr[withPr.length >> 1] ?? 0 },
-    effort: raw.stated, guessed: fam[NOT_NAMED], branchOnly,
+    effort: raw.stated, guessed, branchOnly,
   };
 }

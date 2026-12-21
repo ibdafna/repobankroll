@@ -4,7 +4,7 @@ const root = document.documentElement, dark = () => (root.dataset.light ? root.d
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, F = D.families.length, M = 24;
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const el = (t, p = {}, ...kids) => { const n = Object.assign(document.createElement(t), p); n.append(...kids.filter((k) => k != null)); return n; };
-const ink = (f) => `var(--ink${f})`;
+const ink = (f) => `var(--ink${f})`, hatch = (f) => (!D.families[f].open ? "" : f === F - 1 ? "un any" : "un");
 
 // Estimates are shown to two or three figures, never more than they deserve.
 const sig = (x, n = 3) => (x ? +x.toPrecision(n) : 0);
@@ -17,7 +17,7 @@ const rows = D.rows, all = { r: "All repos together", u: D.totals.usd, t: D.tota
 
 /* ---------- The rosette: angle is time, radius is spend that month, each ink is a model family ---------- */
 const rosette = (() => {
-  const cv = $("#rosette"), cx = cv.getContext("2d"), P = 1440, GAP = (30 * Math.PI) / 180, ORDER = [6, 5, 4, 3, 2, 1, 0];
+  const cv = $("#rosette"), cx = cv.getContext("2d"), P = 1440, GAP = (30 * Math.PI) / 180, ORDER = D.families.map((_, f) => F - 1 - f);
   let W = 0, dpr = 1, inks = [], from, to, t0 = 0, shown = null, raf = 0;
   const angle = (u) => -Math.PI / 2 + GAP / 2 + u * (Math.PI * 2 - GAP); // the dial opens at the top, between the last month and the first
   const COS = new Float32Array(P + 1), SIN = new Float32Array(P + 1); for (let i = 0; i <= P; i++) { COS[i] = Math.cos(angle(i / P)); SIN[i] = Math.sin(angle(i / P)); }
@@ -59,7 +59,7 @@ const rosette = (() => {
         }
       }
       if (uv && rest) { cx.shadowColor = inks[f]; cx.shadowBlur = 5 * dpr; }
-      cx.globalAlpha = f === F - 1 ? 0.5 : 0.78; cx.stroke(); cx.globalAlpha = 1; cx.shadowBlur = 0;
+      cx.globalAlpha = D.families[f].open ? 0.5 : 0.78; cx.stroke(); cx.globalAlpha = 1; cx.shadowBlur = 0;
     });
     // Time runs clockwise. Every month has a tick, every quarter a longer one.
     cx.strokeStyle = rule; cx.lineWidth = 1; cx.beginPath(); for (let i = 0; i <= M; i++) ray(i / M, edge + 3, edge + (i % 3 ? 6 : 10)); cx.stroke();
@@ -89,7 +89,7 @@ const order = { cost: (a, b) => a.n - b.n, stars: (a, b) => b.st - a.st, share: 
 const maxU = Math.max(1, ...rows.map((r) => r.u));
 function bar(f, u, scale) {
   const w = el("span", { className: "ink" }), T = f.reduce((a, b) => a + b, 0) || 1; w.style.width = Math.max(1.2, scale * 100) + "%";
-  f.forEach((x, i) => { if (x / T > 0.004) { const s = el("i"); s.style.cssText = `flex-grow:${x / T};--c:${ink(i)}`; if (i === F - 1) s.className = "un"; w.append(s); } });
+  f.forEach((x, i) => { if (x / T > 0.004) { const s = el("i"); s.style.cssText = `flex-grow:${x / T};--c:${ink(i)}`; s.className = hatch(i); w.append(s); } });
   return w;
 }
 function node(r) {
@@ -131,7 +131,7 @@ async function toggle(r, force) {
 function detail(r, d) {
   const gh = "https://github.com/" + d.repo, last = d.months.map((m) => m.reduce((a, b) => a + b, 0)), top = Math.max(...last, 1e-9);
   const chart = el("div", { className: "months", role: "img", ariaLabel: `Spend by month, highest ${usd(top)}` },
-    ...d.months.map((m, i) => { const c = el("span", { title: `${MONTH[i % 12]} ${2025 + (i > 11)}: ${usd(last[i])}` }), s = el("i"); s.style.height = (last[i] / top) * 100 + "%"; m.forEach((x, f) => { if (x) { const k = el("u"); k.style.cssText = `flex-grow:${x / last[i]};--c:${ink(f)}`; if (f === F - 1) k.className = "un"; s.append(k); } }); c.append(s); return c; }));
+    ...d.months.map((m, i) => { const c = el("span", { title: `${MONTH[i % 12]} ${2025 + (i > 11)}: ${usd(last[i])}` }), s = el("i"); s.style.height = (last[i] / top) * 100 + "%"; m.forEach((x, f) => { if (x) { const k = el("u"); k.style.cssText = `flex-grow:${x / last[i]};--c:${ink(f)}`; k.className = hatch(f); s.append(k); } }); c.append(s); return c; }));
   const tbl = (cap, head, body) => el("table", {}, el("caption", { textContent: cap }), el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...body));
   return [
     el("p", { className: "sum" }, `${num(d.signed)} of ${num(d.commits)} commits since January 2025 carry an agent's mark${d.branchOnly ? `, ${num(d.branchOnly)} of them only through a branch name` : ""}. The likely cost is between ${usd(d.low)} and ${usd(d.high)}. `,
@@ -148,7 +148,11 @@ const pretty = (m) => (m.includes(",") ? m : m.split("-").map((w) => WORD[w] ?? 
 
 $("#sort").onchange = (e) => { sort = e.target.value; render(true); };
 $("#more").onclick = () => { limit += 50; render(); };
-$("#key").append(...D.families.map((f, i) => { const s = el("i"); s.style.setProperty("--c", ink(i)); if (i === F - 1) s.className = "un"; return el("li", {}, s, f); }));
+$("#key").append(...[...new Set(D.families.map((f) => f.maker))].map((maker) => {
+  const mine = D.families.map((f, i) => ({ ...f, i, usd: D.totals.fam[i] })).filter((f) => f.maker === maker);
+  return el("li", { className: mine.length > 1 ? "" : "one" }, el("b", { textContent: maker }), el("span", { className: "r", textContent: usd(mine.reduce((a, f) => a + f.usd, 0)) }),
+    el("span", { className: "of" }, ...mine.map((f) => { const s = el("i"); s.style.setProperty("--c", ink(f.i)); s.className = hatch(f.i); return el("span", {}, s, f.name + (mine.length > 1 ? " " + usd(f.usd) : "")); })));
+}));
 list.onpointerleave = () => rosette.show(open ?? all);
 
 /* ---------- Find or scan ---------- */
@@ -184,7 +188,7 @@ const T = D.totals, K = D.model, cv = (k, l) => Math.exp(k.a + k.b * Math.log(Ma
 $("#lede").textContent = `AI agents leave their mark on the commits they write. We read ${num(T.commits)} commits made since January 2025 in GitHub's ${num(T.top)} most starred repos, found ${num(T.signed)} with an agent's mark, and estimated what each one cost.`;
 $("#steps").append(...[
   ["Find the marks", `Claude Code, Codex, Copilot, Cursor, Devin and others leave a mark in the commit: a co-author line, a footer, a bot account. Review bots, dependency bots and people who happen to be called Claude are left out. Each change is counted once.`],
-  ["Find the model", `${pct(T.named / T.signed)} of these commits name the exact model. For the rest we use the mix of models the same tool named that quarter, or its usual default when too few did. Reasoning effort is stated on only ${num(T.effort)} commits, so we cannot price it.`],
+  ["Find the model", `${pct(T.named / T.signed)} of these commits name the exact model. For the rest we use the mix of models the same tool named that quarter, or its usual default when too few did. A commit marked only Codex counts as OpenAI and one marked only Claude Code as Anthropic. Copilot, Cursor and Devin run several makers' models, so theirs stays unknown. Reasoning effort is stated on only ${num(T.effort)} commits, so we cannot price it.`],
   ["Compare with real sessions", `${num(K.commit.rows)} commits and ${num(K.squash.rows)} pull requests in ${K.sources} public repos publish the tokens they used. From them we take the average for a change of each size. Where we can see the separate commits inside a pull request, their number counts too: more rounds of work cost more. Lockfiles, vendored and generated files do not count as size.`],
   ["Price it", `About ${Math.round(K.mix.claude[2] * 100)} in 100 tokens are the agent rereading its own context at the cheap cached rate. Each kind of token is priced at the model's public list price today.`],
 ].map(([h, p]) => el("div", {}, el("h3", { textContent: h }), el("p", { textContent: p }))));
@@ -212,11 +216,11 @@ function scatter() {
   g.font = '500 12px "Hanken Grotesk"'; g.fillStyle = css("--soft"); g.strokeStyle = css("--hair"); g.lineWidth = 1; g.beginPath();
   g.textAlign = "right"; g.textBaseline = "middle"; for (const [t, s] of [[1e5, "100K"], [1e6, "1M"], [1e7, "10M"], [1e8, "100M"], [1e9, "1B"]]) { g.moveTo(pad[3], Y(t)); g.lineTo(w - pad[1], Y(t)); g.fillText(s, pad[3] - 8, Y(t) + (t === 1e9 ? 5 : 0)); }
   g.textBaseline = "top"; g.textAlign = "center"; for (const l of [1, 10, 100, 1000, 10000]) g.fillText(num(l), Math.min(w - 20, X(l)), h - 26); g.stroke();
-  for (const [l, t, k] of K.points) { g.fillStyle = css(k ? "--ink0" : "--ink1"); g.globalAlpha = 0.5; g.beginPath(); g.arc(X(Math.min(l, 1e4)), Y(Math.max(4e4, Math.min(t, 1e9))), 2.4, 0, 7); g.fill(); } g.globalAlpha = 1;
-  for (const [k, i] of [[K.commit, 1], [K.squash, 0]]) { g.strokeStyle = css("--ink" + i); g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(1), Y(cv(k, 1))); g.lineTo(X(8000), Y(cv(k, 8000))); g.stroke(); }
+  for (const [l, t, k] of K.points) { g.fillStyle = css(k ? "--ink0" : "--ink4"); g.globalAlpha = 0.5; g.beginPath(); g.arc(X(Math.min(l, 1e4)), Y(Math.max(4e4, Math.min(t, 1e9))), 2.4, 0, 7); g.fill(); } g.globalAlpha = 1;
+  for (const [k, i] of [[K.commit, 4], [K.squash, 0]]) { g.strokeStyle = css("--ink" + i); g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(1), Y(cv(k, 1))); g.lineTo(X(8000), Y(cv(k, 8000))); g.stroke(); }
   g.fillStyle = css("--serial"); g.beginPath(); g.arc(X(L()), Y(cv(K.squash, L())), 7, 0, 7); g.fill();
 }
-$("#cal-cap").append("Recorded agent work, lines changed against tokens used. ", Object.assign(el("span", { className: "dot", textContent: "Single commits" }), { style: "--c:var(--ink1)" }), " ", Object.assign(el("span", { className: "dot", textContent: "Whole pull requests" }), { style: "--c:var(--ink0)" }), ". The lines are the averages we use, which sit above the middle of the dots because a few long sessions use most of the tokens.");
+$("#cal-cap").append("Recorded agent work, lines changed against tokens used. ", Object.assign(el("span", { className: "dot", textContent: "Single commits" }), { style: "--c:var(--ink4)" }), " ", Object.assign(el("span", { className: "dot", textContent: "Whole pull requests" }), { style: "--c:var(--ink0)" }), ". The lines are the averages we use, which sit above the middle of the dots because a few long sessions use most of the tokens.");
 new ResizeObserver(scatter).observe($("#scatter")); document.fonts.ready.then(scatter);
 
 /* ---------- Light ---------- */
