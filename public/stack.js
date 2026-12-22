@@ -60,7 +60,7 @@ export function pile(u, w, px, key, drop) {
 const nice = (max) => { const p = 10 ** Math.floor(Math.log10(max)); return [1, 2, 5, 10].map((k) => k * p).find((k) => max / k <= 5) ?? p; };
 function heights(max, px, y0, x1, x2, z = 15) { // the ruled wall behind the stacks
   const ft = max >= 24, unit = ft ? 12 : 1, st = nice(max / unit), out = [];
-  for (let v = st; v * unit <= max * 1.001; v += st) { const y = y0 - v * unit * px; out.push(`<path d="M${x1.toFixed(1)} ${y.toFixed(1)}H${x2}" stroke="var(--rule)" stroke-width="1.5"/><text x="${x2}" y="${(y - 6).toFixed(1)}" text-anchor="end" font-size="${z}" font-weight="600" fill="currentColor">${+v.toFixed(3)} ${ft ? "ft" : "in"}</text>`); }
+  for (let v = st; v * unit <= max * 1.001; v += st) { const y = y0 - v * unit * px; out.push(`<path d="M${x1.toFixed(1)} ${y.toFixed(1)}H${x2}" stroke="var(--rule)" stroke-width="1.5"/><text x="${x2}" y="${(y - 6).toFixed(1)}" text-anchor="end" font-size="${z}" font-weight="600" fill="currentColor">${v >= 1000 ? num(v) : +v.toFixed(3)} ${ft ? "ft" : "in"}</text>`); }
   return out.join("");
 }
 // What to stand beside the pile, how many of it on top of each other, and the sentence that goes with it.
@@ -77,32 +77,37 @@ export const compare = (u) => (u > 0 ? match(u).say : "Not one bill to stack");
 
 // The wall behind the headline: the pile, what it is compared with, and the ruled heights. o: { W, H, x0, x1 (where things stand), room (the tallest anything gets), floor, sw (pile width), lab (label size), drop, edge, air }
 export function wall(u, name, key, o) {
-  const { W, H, x0, x1, room, lab, sw } = o, y0 = H - o.floor, ih = inch(u), gap = lab < 16 ? 14 : 26, lw = (l) => Math.max(...l.map((t) => wide(600, lab, t))), full = sw * 1.34;
+  const { W, H, x0, x1, room, lab } = o, y0 = H - o.floor, ih = inch(u), gap = lab < 16 ? 14 : 26, rl = Math.max(14, lab - 2), lw = (l) => Math.max(...l.map((t) => wide(600, lab, t)));
+  const sw = u > 0 ? Math.min(o.sw, (x1 - x0 - gap - lw(match(u).t[1])) / 1.34) : o.sw, full = sw * 1.34; // a narrow wall gets a narrower pile, so the label beside it still fits
   if (u <= 0) { // nothing to stack: an empty wall, and someone to show how big it is
     const t = THINGS.find((x) => x[0] === "the average adult"), px = (room * .62) / t[2], x = x0 + (x1 - x0) * .62;
-    return svg(o, `${heights(room / px, px, y0, x0, W - o.edge, lab - 2)}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${x.toFixed(1)} ${y0})">${t[4](t[2] * px)}${labels(t[1], lab + 7, lab)}</g><g transform="translate(${(x - (x1 - x0) * .42).toFixed(1)} ${y0})"><path d="M${-sw / 2} -4l${sw * .3} ${-sw * .13}h${sw}l${-sw * .3} ${sw * .13}z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="9 7"/>${labels(["No bills"], lab + 7, lab, 900)}</g>`, y0);
+    return svg(o, `${heights(room / px, px, y0, x0, W - o.edge, rl)}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${x.toFixed(1)} ${y0})">${t[4](t[2] * px)}${labels(t[1], lab + 7, lab)}</g><g transform="translate(${(x - (x1 - x0) * .42).toFixed(1)} ${y0})"><path d="M${-sw / 2} -4l${sw * .3} ${-sw * .13}h${sw}l${-sw * .3} ${sw * .13}z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="9 7"/>${labels(["No bills"], lab + 7, lab, 900)}</g>`, y0);
   }
   // Stand the match next to the pile, plus the next thing down if it fits, and zoom the wall out until they all have room.
-  const m = match(u), plan = (refs) => { let px = room / Math.max(ih, ...refs.map((x) => x.t[2] * x.n)); const need = () => full + refs.reduce((a, x) => a + gap + Math.max(lw(x.t[1]), x.t[2] * x.t[3] * px), 0); while (need() > x1 - x0 && px > 1e-4) px *= .985; return { refs, px, need: need() }; };
+  const m = match(u), plan = (refs) => { let px = room / Math.max(ih, ...refs.map((x) => x.t[2] * x.n)); const need = () => full + refs.reduce((a, x) => a + gap + Math.max(lw(x.t[1]), x.t[2] * x.t[3] * px), 0); const least = full + refs.reduce((a, x) => a + gap + lw(x.t[1]), 0); while (need() > Math.max(x1 - x0, least + .5)) px *= .985; return { refs, px, need: need() }; };
   const solo = plan([m]), next = THINGS[THINGS.indexOf(m.t) - 1], two = next && m.n === 1 ? plan([{ t: next, n: 1 }, m]) : null, p = two && two.px > solo.px * .94 && next[2] * two.px > 60 ? two : solo, px = p.px;
   let x = x0 + (x1 - x0 - p.need) / (lab < 16 ? 2 : 1.2), sx = 0, art = "";
   const start = x, stand = (k) => { const w = Math.max(lw(k.t[1]), k.t[2] * k.t[3] * px), h = k.t[2] * px; art += `<g transform="translate(${(x + w / 2).toFixed(1)} ${y0})">${Array.from({ length: k.n }, (_, i) => `<g transform="translate(0 ${(-h * i).toFixed(1)})">${k.t[4](h)}</g>`).join("")}${labels(k.t[1], lab + 7, lab)}</g>`; x += w + gap; };
   stand(p.refs[0]); sx = x + sw / 2 + sw * .03; x += full + gap; if (p.refs[1]) stand(p.refs[1]);
   const unit = room / px >= 24 ? 12 : 1, gapY = nice(room / px / unit) * unit * px, marks = [1, 2, 3, 4, 5].map((k) => y0 - k * gapY), top = y0 - ih * px;
-  const air = ih * px > 200 ? o.air.filter(([a, b]) => a < 0 || !marks.some((y) => Math.abs(y - top - b - 10) < 46)).map(([a, b, z, t, k], i) => `<g${o.drop ? ` class="flutter" style="animation-delay:${900 + i * 180}ms"` : ""}>${loose((sx + a).toFixed(1), Math.max(14, top + b).toFixed(1), z, t, k)}</g>`).join("") : "";
-  return svg(o, `${heights(room / px, px, y0, start - 10, W - o.edge, lab - 2)}${art}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${sx.toFixed(1)} ${y0})">${pile(u, sw, px, key, o.drop)}${labels([name.length > 18 ? "This repo" : name], lab + 7, lab, 900)}</g>${air}`, y0);
+  // Loose bills drift beside the top of the pile. One that would cover the thing on its left goes above it, or is left out.
+  const l = p.refs[0], lx = start + Math.max(lw(l.t[1]), l.t[2] * l.t[3] * px) / 2, lr = (l.t[2] * l.t[3] * px) / 2, lt = y0 - l.t[2] * l.n * px; let moved = null;
+  const clear = ([a, b, z, t, k]) => { if (a > 0) return !marks.some((y) => Math.abs(y - top - b - 10) < 46) && [a, b, z, t, k]; const low = .47 * z; if (sx + a > lx + lr + 4 || top + b + low < lt - 4) return [a, b, z, t, k]; const up = lt - 8 - low - top; return top + up - z * .4 > 4 && !moved && (moved = [a, up, z, t, k]); };
+  const air = ih * px > 200 ? o.air.map(clear).filter((b) => b && (!moved || b === moved || b[0] > 0)).map(([a, b, z, t, k], i) => `<g${o.drop ? ` class="flutter" style="animation-delay:${900 + i * 180}ms"` : ""}>${loose((sx + a).toFixed(1), Math.max(14, top + b).toFixed(1), z, t, k)}</g>`).join("") : "";
+  return svg(o, `${heights(room / px, px, y0, start - 10, W - o.edge, rl)}${art}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${sx.toFixed(1)} ${y0})">${pile(u, sw, px, key, o.drop)}${labels([name.length > 18 ? "This repo" : name], lab + 7, lab, 900)}</g>${air}`, y0);
 }
 const svg = (o, inner, y0) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${o.W} ${o.H}" width="${o.W}" height="${o.H}" style="--gap:var(--wall)" aria-hidden="true"><path d="M0 ${y0}H${o.W}V${o.H}H0Z" fill="var(--floor)"/>${inner}</svg>`;
 
 // The biggest repos from tallest to shortest, with real landmarks in line between them. reps: [{ r: "owner/repo", u }]
 export function skyline(reps, marks, W, small) {
   const all = [...reps.map((r) => ({ r, h: inch(r.u) })), ...marks.map((k) => THINGS.find((t) => t[0] === k)).map((t) => ({ t, h: t[2] }))].sort((a, b) => b.h - a.h);
-  const H = small ? 540 : 760, g = H - (small ? 66 : 84), px = (g - (small ? 48 : 70)) / all[0].h, edge = small ? 10 : 40, step = (W - edge * 2) / all.length, bw = Math.min(small ? 46 : 70, step * .62), z = small ? 13 : 17;
+  const H = small ? 560 : 760, g = H - (small ? 84 : 84), px = (g - (small ? 48 : 70)) / all[0].h, edge = small ? 10 : 40, step = (W - edge * 2) / all.length, bw = Math.min(small ? 46 : 70, step * .62), z = small ? 14 : 17;
   const line = all.map((o, i) => {
     const cx = (edge + step * (i + .5)).toFixed(1), top = `<text y="${(-o.h * px - (o.r ? bw * .13 : 0) - 12).toFixed(1)}" text-anchor="middle" font-size="${small ? 16 : 23}" font-weight="900" fill="currentColor">${tall(o.h)}</text>`;
     if (o.t) return `<g class="mark" transform="translate(${cx} ${g})">${o.t[4](o.h * px)}${top}${labels(o.t[1], z + 11, z)}</g>`;
-    const nm = o.r.r.split("/")[1], f = z * Math.min(1, (step - (small ? 4 : 10)) / wide(800, z, nm));
-    return `<g class="hit" role="button" tabindex="0" aria-label="${esc(o.r.r)}, ${tall(o.h)}, ${long(o.r.u)}" data-r="${esc(o.r.r)}" transform="translate(${cx} ${g})">${box(-step / 2, -g, step, g + 70, "transparent")}<g transform="translate(${-bw * .13} 0)">${pile(o.r.u, bw, px, o.r.r)}</g>${top}<text class="nm" y="${z + 11}" text-anchor="middle" font-size="${f.toFixed(1)}" font-weight="800" fill="currentColor">${esc(nm)}</text><text y="${z * 2.2 + 11}" text-anchor="middle" font-size="${z}" font-weight="600" fill="currentColor">${short(o.r.u)}</text></g>`;
+    const nm = o.r.r.split("/")[1], fits = (t) => (step - (small ? 4 : 10)) / wide(800, z, t), cut = fits(nm) < 1 ? [...nm.matchAll(/[-_.]/g)].map((x) => x.index + 1).sort((a, b) => Math.abs(a - nm.length / 2) - Math.abs(b - nm.length / 2))[0] : 0; // a long name breaks at a hyphen before it shrinks
+    const ls = cut ? [nm.slice(0, cut), nm.slice(cut)] : [nm], f = z * Math.min(1, ...ls.map(fits));
+    return `<g class="hit" role="button" tabindex="0" aria-label="${esc(o.r.r)}, ${tall(o.h)}, ${long(o.r.u)}" data-r="${esc(o.r.r)}" transform="translate(${cx} ${g})">${box(-step / 2, -g, step, g + 70, "transparent")}<g transform="translate(${-bw * .13} 0)">${pile(o.r.u, bw, px, o.r.r)}</g>${top}<text class="nm" text-anchor="middle" font-size="${f.toFixed(1)}" font-weight="800" fill="currentColor">${ls.map((t, k) => `<tspan x="0" y="${(z * (1 + k * 1.12) + 11).toFixed(1)}">${esc(t)}</tspan>`).join("")}</text><text y="${(z * (1.08 + ls.length * 1.12) + 11).toFixed(1)}" text-anchor="middle" font-size="${z}" font-weight="600" fill="currentColor">${short(o.r.u)}</text></g>`;
   }).join("");
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="--gap:var(--bg1)">${line}<path d="M0 ${g}H${W}" stroke="currentColor" stroke-width="3"/></svg>`;
 }

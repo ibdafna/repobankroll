@@ -16,18 +16,18 @@ const load = async (repo) => (LIVE ? await fetch("/api/repo/" + repo).then((x) =
 const ALL = { all: true, repo: `GitHub's ${num(D.totals.top)} top repos`, usd: D.totals.usd };
 let shown = ALL;
 function stack(drop) {
-  const box = $("#wall"), W = Math.round($("#art").parentElement.clientWidth), big = W >= 1000, u = shown.usd; if (W < 200) return;
+  const box = $("#wall"), W = Math.round($("#art").parentElement.clientWidth), big = W >= 900, u = shown.usd; if (W < 200) return;
   const name = shown.all ? "Their AI bill" : nameOf(shown.repo);
-  const H = big ? (LIVE ? Math.max(660, Math.min(820, innerHeight - 76)) : 780) : W < 560 ? 480 : 600, small = W < 560, side = Math.max(48, (W - 1600) / 2);
-  const o = big ? { W, H, x0: Math.max(640, W / 2), x1: W - side - 54, room: H - 136, floor: 60, sw: 164, lab: 17, edge: side - 8, air: [[-150, 26, 58, -22, 12], [-122, -46, 44, 16, -12], [128, -52, 50, 24, -14]] }
-    : { W, H, x0: small ? 12 : 40, x1: W - (small ? 52 : 84), room: H - (small ? 78 : 110), floor: small ? 48 : 60, sw: small ? 88 : 140, lab: small ? 14 : 17, edge: small ? 12 : 32, air: [[-74, -14, 30, -24, 12]] };
-  box.classList.toggle("big", big); box.style.setProperty("--side", side + "px"); $(".hero").style.minHeight = big ? H + "px" : "";
+  const H = big ? (LIVE ? Math.max(660, Math.min(820, innerHeight - 76)) : 780) : W < 560 ? 480 : 600, small = W < 560, side = Math.max(48, (W - 1600) / 2), k = Math.min(1, W / 1200); // k: how much smaller everything is on a small laptop or a tablet on its side
+  const o = big ? { W, H, x0: Math.max(640 * k, W / 2), x1: W - side - 54, room: H - 136, floor: 60, sw: 164 * k, lab: 17, edge: side - 8, air: [[-150, 26, 58, -22, 12], [-122, -46, 44, 16, -12], [128, -52, 50, 24, -14]] }
+    : { W, H, x0: small ? 12 : 40, x1: W - (small ? 52 : 84), room: H - (small ? 78 : 110), floor: small ? 48 : 60, sw: small ? 88 : 140, lab: small ? 14 : 17, edge: small ? 12 : 32, air: [small ? [-74, -14, 30, -24, 12] : [-122, -8, 42, -22, 12]] };
+  box.classList.toggle("big", big); box.style.setProperty("--inset", side + "px"); box.style.setProperty("--s", k); $(".hero").style.minHeight = big ? H + "px" : "";
   $("#art").innerHTML = wall(u, name, shown.repo, { ...o, drop: drop && !calm });
   const [own, nm] = shown.all ? [] : shown.repo.split("/"), h = height(u);
   $("#who").replaceChildren(...(shown.all ? [shown.repo] : [own + "/", el("wbr"), nm]));
-  $("#tall").textContent = h; $("#tall").style.setProperty("--k", Math.min(1, 6.2 / h.length)); $("#cmp").textContent = compare(u) + ".";
-  $("#say").textContent = shown.all ? `Their AI agents ran up an estimated ${short(u)} in tokens. In $1 bills, it looks like this. How tall is yours?` : u > 0 ? `An estimated ${usd(u)} in AI tokens, stacked in $1 bills.` : "No commit since January 2025 looks like an AI agent's work. Handwritten, as far as we can tell.";
-  $("#fine").textContent = shown.all ? "At list prices, since January 2025. Heights are to scale; the width of the pile is not." : `Number ${num(shown.rank)} of ${num(Math.max(D.totals.repos, shown.rank))} repos, at list prices since January 2025. Heights are to scale; the width of the pile is not.`;
+  $("#tall").textContent = h; $("#tall").style.setProperty("--k", Math.min(1, 6.2 / h.length)); $("#tall").style.letterSpacing = h.includes("44") ? "-.012em" : ""; /* two wide 4s run into each other */ $("#cmp").textContent = compare(u) + ".";
+  $("#say").replaceChildren(...(u > 0 ? [el("b", { textContent: `About ${short(u)} in AI tokens` }), " "] : []), shown.all ? "Our estimate of what their AI agents used, in $1 bills. How tall is yours?" : u > 0 ? "Our estimate, stacked in $1 bills." : "No commit since January 2025 looks like an AI agent's work. Handwritten, as far as we can tell.");
+  $("#fine").textContent = shown.all ? "At list prices, since January 2025. Heights are to scale; the width of the pile is not." : u <= 0 ? "The dashed outline is where a pile would stand. Heights are to scale." : `Number ${num(shown.rank)} of ${num(Math.max(D.totals.repos, shown.rank))} repos, at list prices since January 2025. Heights are to scale; the width of the pile is not.`;
   $("#acts").hidden = shown.all;
 }
 let seen = 0; new ResizeObserver(() => { const w = $("#art").parentElement.clientWidth; if (w !== seen) { seen = w; stack(!shown.drawn); shown.drawn = true; sky(); } }).observe($(".hero"));
@@ -46,7 +46,7 @@ function slip(d) {
     line("Commits read", num(d.commits)), line("By agents", num(d.signed + (d.likely?.commits ?? 0))), d.usd > 0 && line("Tokens", tok(d.tokens)), d.usd > 0 && line("Biggest month", monthOf(best)),
     d.usd > 0 && el("div", { className: "hist", role: "img", ariaLabel: `Spend by month, highest ${usd(top)} in ${monthOf(best)}` }, ...months.map((x, i) => { const b = el("i", { title: `${monthOf(i)}: ${usd(x)}` }); b.style.height = (100 * x) / top + "%"; return b; })), d.usd > 0 && el("div", { className: "ends" }, el("span", { textContent: monthOf(0) }), el("span", { textContent: monthOf(months.length - 1) })), el("hr"),
     el("p", { className: "tl", textContent: "TOTAL" }), total, d.low != null && d.usd > 0 && el("p", { className: "c", textContent: `Probably between ${usd(d.low)} and ${usd(d.high)}` }),
-    el("div", { className: "foot2" }, el("div", { className: "bars", ariaHidden: "true" }, ...Array.from({ length: 47 }, () => { const b = el("i"); b.style.flex = 1 + Math.floor(rnd() * 3.4); return b; })), d.rank ? el("p", { className: "stamp" }, el("b", { textContent: "No. " + num(d.rank) }), `of ${num(Math.max(D.totals.repos, d.rank))}`) : null),
+    el("div", { className: "foot2" }, el("div", { className: "bars", ariaHidden: "true" }, ...Array.from({ length: 47 }, () => { const b = el("i"); b.style.flex = 1 + Math.floor(rnd() * 3.4); return b; })), d.usd <= 0 ? el("p", { className: "stamp" }, el("b", { textContent: "No" }), "charge") : d.rank ? el("p", { className: "stamp" }, el("b", { textContent: "No. " + num(d.rank) }), `of ${num(Math.max(D.totals.repos, d.rank))}`) : null),
     el("p", { className: "c thx", textContent: "Estimate at list prices. No refunds." }));
 }
 const everyone = () => { // the same receipt for all repos together, one line per maker
@@ -61,7 +61,7 @@ function details(d) {
       d.shared ? `${num(d.shared.commits)} commits came from ${d.shared.source} and count there. ` : "", d.branchOnly ? `${num(d.branchOnly)} of the marked commits are known only by a branch name. ` : "",
       !d.signed ? "" : d.guessed > 0.02 * d.marked ? `${d.guessed > 0.99 * d.marked ? `All of the marked ${usd(d.marked)}` : `${usd(d.guessed)} of the marked ${usd(d.marked)}`} rests on our assumption about which model the tool ran. ` : "Nearly every marked commit names its model. ",
       d.perPr.count > 5 ? `A typical pull request with agent work cost ${usd(d.perPr.median)}. ` : "", el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })),
-    d.prs.length ? el("table", {}, el("caption", { textContent: "Most expensive changes" }), el("thead", {}, el("tr", {}, ...["Change", "Lines", "Tokens", "Cost"].map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...d.prs.map((p) => el("tr", {}, el("td", {}, el("a", { href: p.pr ? `${gh}/pull/${p.pr}` : `${gh}/commit/${p.sha}`, target: "_blank", rel: "noopener", textContent: (p.pr ? `#${p.pr} ` : "") + p.title })), r(num(p.lines)), r(tok(p.tokens)), r(usd(p.usd)))))) : null,
+    d.prs.length ? el("table", {}, el("caption", {}, "Most expensive changes, by our estimate", d.prs.some((p) => p.lines > 8000) ? el("small", { textContent: "Changes over 8,000 lines are priced as if they were 8,000, the largest our records cover well. That is why some share a price." }) : ""), el("thead", {}, el("tr", {}, ...["Change", "Lines", "Tokens", "Cost"].map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...d.prs.map((p) => el("tr", {}, el("td", {}, el("a", { href: p.pr ? `${gh}/pull/${p.pr}` : `${gh}/commit/${p.sha}`, target: "_blank", rel: "noopener", textContent: (p.pr ? `#${p.pr} ` : "") + p.title })), r(num(p.lines)), r(tok(p.tokens)), r(usd(p.usd)))))) : null,
   ].filter(Boolean);
 }
 function print(d) {
@@ -87,7 +87,7 @@ $("#all").onclick = () => { $("#q").value = ""; say(""); show(everyone()); $("#q
 /* ---------- The skyline ---------- */
 function sky() {
   const W = Math.round($("#sky-art").clientWidth), small = W < 700, n = small ? 4 : W < 1100 ? 6 : 9; if (W < 200) return;
-  $("#sky-p").textContent = `The ${["", "", "", "", "four", "", "six", "", "", "nine"][n]} biggest repos, next to the real thing. Pick one to see its bill.`;
+  $("#sky-p").textContent = `The ${["", "", "", "", "four", "", "six", "", "", "nine"][n]} biggest repos, next to the real thing. Pick one to see its bill. Every figure is our estimate.`;
   $("#sky-art").innerHTML = skyline(rows.toSorted((a, b) => b.u - a.u).slice(0, n), ["the Statue of Liberty", ...(small ? [] : ["the Leaning Tower of Pisa"])], W, small);
 }
 $("#sky-art").onclick = (e) => { const g = e.target.closest("[data-r]"); if (g) open(g.dataset.r); };
@@ -128,6 +128,7 @@ $("#find").onsubmit = async (e) => {
   e.preventDefault(); const typed = $("#q").value.trim(), byName = rows.filter((r) => nameOf(r.r).toLowerCase() === typed.toLowerCase()), repo = parse(typed) ?? byName[0]?.r;
   if (!repo) return say("Type a repo as owner/repo, or paste its GitHub link.");
   if (get(repo)) return open(repo);
+  if (!LIVE && DETAILS[repo]) { show(DETAILS[repo]); return say(""); }
   if (!LIVE) return say("This preview holds the top repos only. The live site scans any public repo.");
   $("#go").disabled = true;
   try {
@@ -161,7 +162,7 @@ function lines(d, front) {
   if (d.usd <= 0) return front ? [`Front page news: ${d.repo} spent $0 on AI tokens. Is your repo next?`, `Extra, extra! ${n} is still written by hand, as far as anyone can tell. Is yours?`] : [`${d.repo}: $0 in AI tokens. Not one bill to stack. What did yours cost?`, `Handwritten, as far as anyone can tell: ${d.repo} shows no AI agent's work since 2025. How about yours?`];
   if (front) return [`Front page news: ${d.repo} has run up an estimated ${u} in AI tokens since January 2025. Is your repo next?`, `Extra, extra! ${n}'s AI bill hits an estimated ${u}. Read all about it.`];
   return [
-    few ? `${d.repo}'s whole AI bill since 2025: an estimated ${u}. That's ${height(d.usd)}. What did yours cost?` : `${n}'s estimated AI bill, stacked in $1 bills, is ${says(inch(d.usd))} high. ${c}. How tall is yours?`,
+    few ? `${d.repo}'s whole AI bill since 2025: an estimated ${u}. That's ${height(d.usd)}. What did yours cost?` : `${n}'s AI bill: an estimated ${u}. In $1 bills, that's ${says(inch(d.usd))} high. ${c}. How tall is yours?`,
     `Stars are free. Tokens are not. ${d.repo}: an estimated ${u} in AI tokens since 2025, ${rk}. What did yours cost?`,
     `The AI bill for ${d.repo}: an estimated ${u} since January 2025. ${c}, in $1 bills. What's yours?`,
   ];
@@ -170,8 +171,8 @@ function share(d) {
   const home = d.all, file = (home ? "all-repos" : d.repo.replace("/", "-")) + "-ai-bill.png"; let front = 0, pick = 0, posts = lines(d, false);
   const base = ORIGIN + (home ? "/" : "/" + d.repo), url = () => base + (front ? `?front=${front}` : ""), img = () => (home ? `/card.png?v=${Math.round(d.usd)}` : front ? `/front/${d.repo}.png?h=${front}&v=${Math.round(d.usd)}` : `/card/${d.repo}.png?v=${Math.round(d.usd)}-${d.rank}`);
   const src = () => (LIVE ? img() : IMAGES[`${home ? "all" : d.repo}|${front}`]), pic = el("img", { width: 1200, height: 630 }), gone = el("p", { className: "gone", textContent: "The live site draws this image. This preview holds it for the ten biggest repos." }), card = el("div", { className: "card" }, pic, gone);
-  const text = el("textarea", { className: "post", rows: 3, ariaLabel: "What to post" }), grow = () => { text.style.height = "auto"; text.style.height = text.scrollHeight + 4 + "px"; }; text.oninput = grow;
-  const t = () => text.value.trim(), both = () => `${t()} ${url()}`, links = [];
+  const text = el("textarea", { className: "post", rows: 2, ariaLabel: "What to post" }), grow = () => { text.style.height = "auto"; text.style.height = text.scrollHeight + 4 + "px"; }; text.oninput = grow;
+  const t = () => text.value.trim(), both = () => `${t()} ${url()}`, links = [], still = LIVE ? null : el("p", { textContent: "This is a preview, so these buttons do nothing yet. They work on the live site." });
   const go = (label, href, cls = "btn") => { if (!LIVE) return el("span", { className: cls, textContent: label }); const a = el("a", { className: cls, target: "_blank", rel: "noopener", textContent: label }); links.push(() => (a.href = href())); a.onpointerdown = a.onfocus = a.onclick = () => { a.href = href(); }; return a; };
   const said = (b, w) => { const was = b.dataset.was ??= b.textContent; b.textContent = w; setTimeout(() => (b.textContent = was), 1600); }, copy = (b, what) => navigator.clipboard?.writeText(what).then(() => said(b, "Copied"), () => said(b, "Select it and copy"));
   const button = (label, f, cls = "btn") => { const b = el("button", { type: "button", className: cls, textContent: label }); b.onclick = () => f(b); return b; };
@@ -182,10 +183,10 @@ function share(d) {
   }
   const write = () => { posts = lines(d, !!front); pick = 0; text.value = posts[0]; requestAnimationFrame(grow); };
   const tab = (label, v) => { const i = el("input", { type: "radio", name: "look", checked: !v }); i.onchange = () => { front = v; write(); draw(); }; return el("label", {}, i, el("span", { textContent: label })); };
-  const nets = el("div", { className: "nets" }, go("Bluesky", () => `https://bsky.app/intent/compose?text=${enc(both())}`), go("LinkedIn", () => `https://www.linkedin.com/sharing/share-offsite/?url=${enc(url())}`), go("Threads", () => `https://www.threads.net/intent/post?text=${enc(both())}`), go("Reddit", () => `https://www.reddit.com/submit?url=${enc(url())}&title=${enc(t())}`), go("Hacker News", () => `https://news.ycombinator.com/submitlink?u=${enc(url())}&t=${enc(t())}`), LIVE && button("Copy link", (b) => copy(b, url())), LIVE && button("Copy post", (b) => copy(b, both())), save);
+  const nets = el("div", { className: "nets" }, go("Bluesky", () => `https://bsky.app/intent/compose?text=${enc(both())}`), go("LinkedIn", () => `https://www.linkedin.com/sharing/share-offsite/?url=${enc(url())}`), go("Threads", () => `https://www.threads.net/intent/post?text=${enc(both())}`), go("Reddit", () => `https://www.reddit.com/submit?url=${enc(url())}&title=${enc(t())}`), go("Hacker News", () => `https://news.ycombinator.com/submitlink?u=${enc(url())}&t=${enc(t())}`), button("Copy link", (b) => copy(b, url())), button("Copy post", (b) => copy(b, both())), save ?? el("span", { className: "btn", textContent: "Save image" }));
   const device = LIVE && navigator.share ? button("Share from this device", async () => { try { const blob = await fetch(img()).then((r) => r.blob()), f = new File([blob], file, { type: "image/png" }); await navigator.share(navigator.canShare?.({ files: [f] }) ? { files: [f], text: both() } : { text: t(), url: url() }); } catch {} }) : null;
   write(); const md = `[![AI tokens](${ORIGIN}/badge/${d.repo}.svg)](${base})`;
-  const out = el("section", { className: "sharebox", ariaLabel: "Post it" }, el("div", { className: "looks" }, el("h3", { textContent: "Post it" }), home ? null : el("fieldset", { className: "tabs" }, el("legend", { textContent: "Image" }), tab("The pile", 0), tab("The front page", 1)), again), card, el("div", { className: "say2" }, text, button("Try another line", () => { pick = (pick + 1) % posts.length; text.value = posts[pick]; grow(); }, "link")), go("Post on X", () => `https://x.com/intent/post?text=${enc(t())}&url=${enc(url())}`, "btn main"), nets, device,
+  const out = el("section", { className: "sharebox", ariaLabel: "Post it" }, el("div", { className: "looks" }, el("h3", { textContent: "Post it" }), home ? null : el("fieldset", { className: "tabs" }, el("legend", { textContent: "Image" }), tab("The pile", 0), tab("The front page", 1)), again), card, el("div", { className: "say2" }, text, button("Try another line", () => { pick = (pick + 1) % posts.length; text.value = posts[pick]; grow(); }, "link")), go("Post on X", () => `https://x.com/intent/post?text=${enc(t())}&url=${enc(url())}`, "btn main"), nets, still, device,
     home ? null : el("details", { className: "badge" }, el("summary", { textContent: "Put a badge in your README" }), LIVE ? el("img", { src: `/badge/${d.repo}.svg?v=${Math.round(d.usd)}`, alt: `AI tokens: ${short(d.usd)}`, height: 20 }) : null, el("code", { textContent: md, tabIndex: 0 }), LIVE ? button("Copy the badge", (b) => copy(b, md)) : null));
   draw(); return out;
 }
@@ -222,8 +223,8 @@ ln.oninput = mod.onchange = attempt;
 function scatter() {
   const c = $("#scatter"), w = c.clientWidth, h = c.clientHeight, r = Math.min(2, devicePixelRatio), g = c.getContext("2d"); if (!w) return;
   c.width = w * r; c.height = h * r; g.scale(r, r);
-  const pad = [8, 8, 34, 52], X = (l) => pad[3] + (Math.log10(l) / 4) * (w - pad[3] - pad[1]), Y = (t) => pad[0] + (1 - (Math.log10(t) - 4.5) / 4.5) * (h - pad[0] - pad[2]);
-  g.font = '500 12px Archivo'; g.fillStyle = css("--soft"); g.strokeStyle = css("--hair"); g.lineWidth = 1; g.beginPath();
+  const pad = [8, 8, 34, 58], X = (l) => pad[3] + (Math.log10(l) / 4) * (w - pad[3] - pad[1]), Y = (t) => pad[0] + (1 - (Math.log10(t) - 4.5) / 4.5) * (h - pad[0] - pad[2]);
+  g.font = '500 14px Archivo'; g.fillStyle = css("--soft"); g.strokeStyle = css("--hair"); g.lineWidth = 1; g.beginPath();
   g.textAlign = "right"; g.textBaseline = "middle"; for (const [t, s] of [[1e5, "100K"], [1e6, "1M"], [1e7, "10M"], [1e8, "100M"], [1e9, "1B"]]) { g.moveTo(pad[3], Y(t)); g.lineTo(w - pad[1], Y(t)); g.fillText(s, pad[3] - 8, Y(t) + (t === 1e9 ? 5 : 0)); }
   g.textBaseline = "top"; g.textAlign = "center"; for (const l of [1, 10, 100, 1000, 10000]) g.fillText(num(l), Math.min(w - 20, X(l)), h - 26); g.stroke();
   for (const [l, t, k] of K.points) { g.fillStyle = css(k ? "--dot1" : "--dot2"); g.globalAlpha = 0.5; g.beginPath(); g.arc(X(Math.min(l, 1e4)), Y(Math.max(4e4, Math.min(t, 1e9))), 2.4, 0, 7); g.fill(); } g.globalAlpha = 1;
