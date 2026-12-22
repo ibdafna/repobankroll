@@ -16,6 +16,18 @@ There are no dependencies to install: Bun and git are enough. Settings are envir
 | `WORK_DIR` | Where repos are copied during a scan. `/tmp` by default. Large repos need several GB |
 | `GITHUB_TOKEN` | Reads star counts and pull request branch names past GitHub's anonymous limit (10 searches a minute, shared by everyone on the same address). Needed in production |
 | `TRUST_PROXY` | `fly` on Fly, `cloudflare` behind Cloudflare: which proxy header names the visitor, so the limit of 10 scans an hour applies per visitor. Only the named proxy's header is trusted |
+| `SITE_NAME` | The name on the page, the share cards and the posts. `Costbasis` until a name is chosen |
+| `PUBLIC_URL` | The site's public address, such as `https://example.com`, for share links and card images. Without it, the address comes from the request and the proxy's `X-Forwarded-Proto` |
+
+## Sharing
+
+Every repo has its own address, `/owner/repo`. Opening it shows that repo, and scans it first if it is new. Posting it shows a share card.
+
+- `/card/owner/repo.png`: the 1,200 by 630 card social sites show for that address, drawn on the server (`src/card.ts`, fonts in `assets/`). `/card.png` is the home page's card.
+- `/badge/owner/repo.svg`: a README badge showing the repo's cost.
+- An opened repo has a share panel: the card, a post to edit with a few lines to choose from, buttons for X, Bluesky, LinkedIn, Threads, Reddit and Hacker News, copy, download, the device's own share sheet on phones, and the badge's Markdown.
+
+Cards and page heads are cached in memory and dropped when a scan changes the ranking.
 
 ## How a number is made
 

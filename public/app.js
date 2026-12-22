@@ -122,8 +122,8 @@ function render(move) {
 async function toggle(r, force) {
   const n = node(r), b = n.firstChild;
   if (open && open !== r) { const o = node(open); o.firstChild.setAttribute("aria-expanded", "false"); o.querySelector(".open")?.remove(); }
-  if (n.querySelector(".open") && !force) { n.querySelector(".open").remove(); b.setAttribute("aria-expanded", "false"); open = null; return; }
-  open = r; b.setAttribute("aria-expanded", "true"); rosette.show(r);
+  if (n.querySelector(".open") && !force) { n.querySelector(".open").remove(); b.setAttribute("aria-expanded", "false"); open = null; address(); return; }
+  open = r; address(r.r); b.setAttribute("aria-expanded", "true"); rosette.show(r);
   const box = el("div", { className: "open" }, el("p", { className: "wait", textContent: "Reading the ledger" })); n.append(box);
   try { r.d ??= await fetch("/api/repo/" + r.r).then((x) => { if (!x.ok) throw 0; return x.json(); }); box.replaceChildren(...detail(r, r.d)); }
   catch { box.replaceChildren(el("p", { textContent: "This repo's detail did not load. Close the row and open it again." })); }
@@ -134,6 +134,7 @@ function detail(r, d) {
     ...d.months.map((m, i) => { const c = el("span", { title: `${MONTH[i % 12]} ${2025 + (i > 11)}: ${usd(last[i])}` }), s = el("i"); s.style.height = (last[i] / top) * 100 + "%"; m.forEach((x, f) => { if (x) { const k = el("u"); k.style.cssText = `flex-grow:${x / last[i]};--c:${ink(f)}`; k.className = hatch(f); s.append(k); } }); c.append(s); return c; }));
   const tbl = (cap, head, body) => el("table", {}, el("caption", { textContent: cap }), el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...body));
   return [
+    share(d),
     el("p", { className: "sum" }, `${num(d.signed)} of ${num(d.commits)} commits since January 2025 carry an agent's mark${d.branchOnly ? `, ${num(d.branchOnly)} of them only through a branch name` : ""}. The likely cost is between ${usd(d.low)} and ${usd(d.high)}. `,
       d.guessed > 0.02 * d.usd ? `${usd(d.guessed)} of the ${usd(d.usd)} rests on our assumption about which model the tool ran. ` : "Nearly every commit names its model. ",
       d.perPr.count > 5 ? `A typical pull request with agent work cost ${usd(d.perPr.median)}. ` : "", el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })),
@@ -159,27 +160,29 @@ list.onpointerleave = () => rosette.show(open ?? all);
 const q = $("#q"), status = $("#status"), say = (t) => (status.textContent = t);
 const parse = (s) => s.trim().match(/^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([A-Za-z0-9][\w.-]*)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/)?.slice(1, 3).join("/");
 q.oninput = () => { const p = q.value.includes("github.com") ? parse(q.value) : null; filter = (p ?? q.value).trim(); limit = 50; $("#clear").hidden = !filter; const v = render(); rosette.show(v.length === 1 ? v[0] : open ?? all); say(!filter ? "" : v.length ? `${num(v.length)} in the ranking` : parse(filter) ? "Not in the ranking yet. Press Scan to add it." : "Nothing in the ranking matches. Type owner/repo to scan a new one."); };
-$("#clear").onclick = () => { q.value = ""; q.oninput(); q.focus(); };
+$("#clear").onclick = () => { q.value = ""; result.hidden = true; q.oninput(); address(); q.focus(); };
 $("#find").onsubmit = async (e) => {
-  e.preventDefault(); const repo = parse(q.value);
+  e.preventDefault(); const repo = parse(q.value); result.hidden = true;
   if (!repo) return say("Type a repo as owner/repo, or paste its GitHub link.");
   const have = rows.find((r) => r.r.toLowerCase() === repo.toLowerCase()); if (have) return land(have);
   $("#go").disabled = true;
   try {
     let j = await fetch("/api/scan/" + repo, { method: "POST" }).then((r) => r.json());
+    const t0 = Date.now();
     while (!["done", "failed"].includes(j.state) && !j.error) {
-      say({ waiting: j.ahead > 1 ? `Waiting, ${j.ahead - 1} ahead of you` : "Waiting to start", copying: "Copying the history since January 2025", reading: `Reading ${num(j.commits ?? 0)} commits`, pricing: "Pricing" }[j.state]);
+      const secs = Math.round((Date.now() - t0) / 1000), long = secs > 20 ? `, ${secs} seconds so far. A big repo can take a few minutes` : "";
+      say({ waiting: j.ahead > 1 ? `Waiting, ${j.ahead - 1} ahead of you` : "Waiting to start", copying: "Copying the history since January 2025", reading: `Reading ${num(j.commits ?? 0)} commits`, pricing: "Pricing" }[j.state] + long);
       await new Promise((r) => setTimeout(r, 1200)); j = await fetch("/api/scan/" + repo).then((r) => r.json());
     }
     if (j.error) return say(j.error);
     const d = await fetch("/api/repo/" + repo).then((r) => r.json());
-    if (!d.signed) { q.value = filter = ""; $("#clear").hidden = true; render(); return say(`${d.repo}: no commit since January 2025 carries an agent's mark, so there is nothing to price. ${num(d.commits)} commits read.`); }
+    if (!d.signed) { filter = ""; render(); address(d.repo); say(`${d.repo}: no commit since January 2025 carries an agent's mark, so there is nothing to price. ${num(d.commits)} commits read.`); $("#clear").hidden = false; result.replaceChildren(share(d)); result.hidden = false; return; }
     const r = { r: d.repo, n: d.rank, s: d.starRank, st: d.stars, u: d.usd, t: d.tokens / 1e6, c: d.commits, a: d.signed, f: d.fam, m: d.months, l: d.lang, d };
     rows.forEach((x) => { if (x.n >= r.n) x.n++; }); rows.push(r); land(r);
   } catch { say("The connection dropped. Press Scan to pick it up again."); } finally { $("#go").disabled = false; }
 };
 function land(r) {
-  filter = r.r; q.value = r.r; $("#clear").hidden = false; render(); say(`${r.r} is number ${num(r.n)} by cost: about ${usd(r.u)}, ${tok(r.t * 1e6)} tokens.`);
+  address(r.r); filter = r.r; q.value = r.r; $("#clear").hidden = false; render(); say(`${r.r} is number ${num(r.n)} by cost: about ${usd(r.u)}, ${tok(r.t * 1e6)} tokens.`);
   if (open !== r) toggle(r, true); node(r).scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
 }
 
@@ -231,3 +234,71 @@ uv.onclick = () => { root.dataset.light = dark() ? "day" : "uv"; try { localStor
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", lit);
 
 render(); rosette.show(all); lit(); attempt();
+
+/* ---------- Share ---------- */
+// The live site gives every repo its own address and card. The offline copy has neither, so it shows the words only.
+const LIVE = typeof DETAILS === "undefined", result = $("#result");
+function address(repo) { if (!LIVE) return; try { history.replaceState(null, "", repo ? "/" + repo : "/"); } catch {} }
+const enc = encodeURIComponent;
+// Posts use round figures: $326K reads faster than $326,000.
+const short = (x) => (x >= 1e6 ? "$" + sig(x / 1e6) + "M" : x >= 1e4 ? "$" + sig(x / 1e3) + "K" : usd(x));
+function lines(d) {
+  const usd = short, rk = d.rank ? `#${num(d.rank)} of ${num(Math.max(D.totals.repos, d.rank))}` : "", site = D.site;
+  if (!d.signed) return [
+    `${d.repo}: $0 in AI coding tokens. Not one commit since January 2025 carries an agent's mark. Still free-to-play.`,
+    `Handwritten, as far as the commits say: ${d.repo} has no AI agent's mark since 2025. What did yours cost?`,
+  ];
+  return [
+    `${d.repo} has run up about ${usd(d.usd)} in AI coding tokens since January 2025. That's ${rk} on ${site}. What did yours cost?`,
+    `Stars are free. Tokens are not. ${d.repo}: ${usd(d.usd)} in AI coding tokens since 2025, ${rk} on ${site}.`,
+    `The AI agents' bill for ${d.repo}: about ${usd(d.usd)} since January 2025, and that's only the commits they signed.`,
+    `${usd(d.usd)} of tokens went into ${d.repo} since 2025. ${rk}. Check yours:`,
+  ];
+}
+function share(d) {
+  const url = location.origin + "/" + d.repo, card = `/card/${d.repo}.png?v=${Math.round(d.usd)}`, options = lines(d);
+  let pick = 0;
+  const text = el("textarea", { className: "post", rows: 3, value: options[0], ariaLabel: "What to post" });
+  const go = (label, href, main) => LIVE ? el("a", { className: main ? "btn main" : "btn", href: href(), target: "_blank", rel: "noopener", textContent: label, onclick: (e) => { e.currentTarget.href = href(); } }) : el("span", { className: main ? "btn main" : "btn", textContent: label });
+  const t = () => text.value.trim(), both = () => `${t()} ${url}`;
+  const copied = (b, words) => { const was = b.textContent; b.textContent = words; setTimeout(() => (b.textContent = was), 1600); };
+  const copy = (b, what) => navigator.clipboard?.writeText(what).then(() => copied(b, "Copied"), () => copied(b, "Select it and copy"));
+  const buttons = el("div", { className: "btns" },
+    go("Post on X", () => `https://x.com/intent/post?text=${enc(t())}&url=${enc(url)}`, true),
+    go("Bluesky", () => `https://bsky.app/intent/compose?text=${enc(both())}`),
+    go("LinkedIn", () => `https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}`),
+    go("Threads", () => `https://www.threads.net/intent/post?text=${enc(both())}`),
+    go("Reddit", () => `https://www.reddit.com/submit?url=${enc(url)}&title=${enc(t())}`),
+    go("Hacker News", () => `https://news.ycombinator.com/submitlink?u=${enc(url)}&t=${enc(t())}`));
+  const more = el("div", { className: "btns" });
+  if (LIVE) {
+    const c = el("button", { type: "button", className: "btn", textContent: "Copy post and link" }); c.onclick = () => copy(c, both()); more.append(c);
+    more.append(el("a", { className: "btn", href: card, download: d.repo.replace("/", "-") + "-ai-cost.png", textContent: "Download the card" }));
+    if (navigator.share) {
+      const n = el("button", { type: "button", className: "btn", textContent: "Share from this device" });
+      n.onclick = async () => {
+        try {
+          const blob = await fetch(card).then((r) => r.blob()), file = new File([blob], d.repo.replace("/", "-") + "-ai-cost.png", { type: "image/png" });
+          await navigator.share(navigator.canShare?.({ files: [file] }) ? { files: [file], text: both() } : { text: t(), url });
+        } catch {}
+      };
+      more.prepend(n);
+    }
+  }
+  const other = el("button", { type: "button", className: "link", textContent: "Try another line" });
+  other.onclick = () => { pick = (pick + 1) % options.length; text.value = options[pick]; };
+  const md = `[![AI tokens](${location.origin}/badge/${d.repo}.svg)](${url})`, badge = el("div", { className: "badge" },
+    el("h4", { textContent: "Put it in your README" }),
+    LIVE ? el("img", { src: `/badge/${d.repo}.svg`, alt: `AI tokens: ${usd(d.usd)}`, height: 20 }) : null,
+    el("code", { textContent: md }));
+  if (LIVE) { const b = el("button", { type: "button", className: "btn", textContent: "Copy the badge" }); b.onclick = () => copy(b, md); badge.append(b); }
+  return el("section", { className: "sharebox", ariaLabel: "Share this repo's cost" },
+    LIVE ? el("a", { className: "card", href: card, target: "_blank", rel: "noopener" }, el("img", { src: card, alt: `Share card: ${d.repo}, ${usd(d.usd)} in AI coding tokens`, width: 1200, height: 630, loading: "lazy" })) : null,
+    el("div", { className: "say" }, el("h3", { textContent: "Post it" }), text, other, buttons, more, badge));
+}
+
+// Opening a repo's own address, such as /openclaw/openclaw, opens that repo, and scans it first if it is new.
+{
+  const m = LIVE && location.pathname.match(/^\/([A-Za-z0-9][\w.-]*)\/([\w.-]+?)\/?$/);
+  if (m) { q.value = `${m[1]}/${decodeURIComponent(m[2])}`; $("#find").requestSubmit(); }
+}

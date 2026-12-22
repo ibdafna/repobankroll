@@ -16,7 +16,7 @@ const js = swap(await Bun.file(pub + "app.js").text(), [
 const css = swap((await Bun.file(pub + "style.css").text()).replace(/@font-face \{.*\}\n/g, ""), [["height: 100vh; height: 100svh; max-height: 60rem;", "height: 46rem;"], ["width: min(100%, 100svh);", "width: 100%;"]]) + "\n#go { display: none; }\n.addr { display: block; margin-top: .4rem; user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; font-weight: 600; }\n";
 if (/\d(s|d|l)?vh\b/.test(css)) throw new Error("the snapshot can't be sized to the window's height");
 const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
-const html = swap(page.replace(/<link rel="(preload|icon)"[^>]*>\n/g, "").replace(/<script>try\{.*<\/script>\n/, ""), [
+const html = swap(page.replace(/<link rel="(preload|icon|canonical)"[^>]*>\n?/g, "").replace(/<meta (?:property="og:|name="twitter:)[^>]*>\n?/g, "").replace(/<script>try\{.*<\/script>\n/, ""), [
   [`<link rel="stylesheet" href="/style.css">`, `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,400..900&family=Hanken+Grotesk:wght@400..700&display=swap">\n<style>${css}</style>`],
   [`<a class="name" href="/">Costbasis</a>`, `<span class="name">Costbasis</span>`],
   [`Find a repo, or paste any public one to scan it`, `Find a repo in the top 1,000`],

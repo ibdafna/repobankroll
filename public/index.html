@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Costbasis: what open source cost to write</title>
+<title>__SITE__: what open source cost to write</title>
 <meta name="description" content="The most starred repos on GitHub, ranked by the AI tokens spent writing them. Scan any public repo.">
 <meta name="color-scheme" content="light dark">
+<!--META-->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/hanken.woff2" as="font" type="font/woff2" crossorigin>
@@ -15,7 +16,7 @@
 <body>
 <a class="skip" href="#ranking">Skip to the ranking</a>
 <header class="top">
-  <a class="name" href="/">Costbasis</a>
+  <a class="name" href="/">__SITE__</a>
   <nav>
     <a href="#method">Method</a>
     <button type="button" id="uv" aria-pressed="false">Ultraviolet</button>
@@ -33,6 +34,7 @@
           <div class="field"><input id="q" name="q" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/repo or a GitHub link"><button type="button" id="clear" hidden>Clear</button><button type="submit" id="go">Scan</button></div>
           <p id="status" role="status" aria-live="polite"></p>
         </form>
+        <div id="result" hidden></div>
       </section>
 
       <section id="ranking" aria-labelledby="rank-h">
