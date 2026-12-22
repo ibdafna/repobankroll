@@ -41,7 +41,7 @@ for (const [i, name] of readdirSync(scans).filter((f) => f.endsWith(".json.gz"))
   const blobs = new Set<string>(), paths = new Map<string, string[]>();
   for (const rec of raw.out.split("\x01").slice(1)) {
     const [sha, ...ls] = rec.split("\n"), ps: string[] = [], bs: string[] = [];
-    for (const l of ls) { const m = l.match(/^:(\d+) (\d+) (\w+) (\w+) \w+\t(.*)$/); if (!m || isGenerated(m[5])) continue; ps.push(m[5]); if (m[1][0] === "1") bs.push(m[3]); if (m[2][0] === "1") bs.push(m[4]); }
+    for (const l of ls) { const m = l.match(/^:(\d+) (\d+) (\w+) (\w+) \w+\t(.*)$/); if (!m || isGenerated(m[5])) continue; ps.push(m[5]); if (/^1[02]/.test(m[1])) bs.push(m[3]); if (/^1[02]/.test(m[2])) bs.push(m[4]); }
     paths.set(sha.trim(), ps); if (ps.length <= 400) bs.forEach((b) => blobs.add(b)); // a sweeping rename or import tells little and costs a lot to fetch
   }
   blobs.delete("0".repeat(40));

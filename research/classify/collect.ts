@@ -48,7 +48,7 @@ for (const repo of repos) {
   // Fetch only the file versions these commits touched, in one go, then read their diffs.
   const raw = await run(["git", "-C", dir, "log", "--no-walk=unsorted", "--stdin", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H"], { stdin: chosen.map((x) => x.sha).join("\n") + "\n" });
   const blobs = new Set<string>();
-  for (const l of raw.out.split("\n")) { const m = l.match(/^:(\d+) (\d+) (\w+) (\w+) \w+\t(.*)$/); if (!m || isGenerated(m[5])) continue; if (m[1][0] === "1") blobs.add(m[3]); if (m[2][0] === "1") blobs.add(m[4]); }
+  for (const l of raw.out.split("\n")) { const m = l.match(/^:(\d+) (\d+) (\w+) (\w+) \w+\t(.*)$/); if (!m || isGenerated(m[5])) continue; if (/^1[02]/.test(m[1])) blobs.add(m[3]); if (/^1[02]/.test(m[2])) blobs.add(m[4]); }
   blobs.delete("0".repeat(40));
   if (blobs.size) await run(["git", "-C", dir, "-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], { stdin: [...blobs].join("\n") + "\n", timeout: 15 * 60_000 });
   let n = 0;
