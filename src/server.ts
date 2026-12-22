@@ -2,6 +2,7 @@ import { scan } from "./scan";
 import { addScan, getEntry, getRanked, row, TOP_COUNT } from "./store";
 import { FAMILIES, model, LIKELY } from "./estimate";
 import { SITE, cardSvg, homeSvg, badgeSvg, png, money } from "./card";
+import { findLikely } from "./unmarked";
 import { gzipSync } from "bun";
 
 type Job = { repo: string; state: "waiting" | "copying" | "reading" | "pricing" | "done" | "failed"; commits?: number; error?: string; checking?: boolean }; // checking: there is a figure, and branch names may still raise it
@@ -32,7 +33,7 @@ async function pump() {
           await store(r); one = r; shown = true; job.checking = checking < LATER; job.state = "done"; free();
           if (job.checking) checking++;
           return job.checking;
-        });
+        }, findLikely);
         if (!raw) { job.state = "failed"; job.error = gone; return; }
         if (raw !== one) await store(raw);
       } catch (e) { console.error(job.repo, e); if (!shown) { job.state = "failed"; job.error = "The scan did not finish. Very large repos can run out of time. Try again later."; } }

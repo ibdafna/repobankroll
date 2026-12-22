@@ -126,7 +126,7 @@ export const MONTHS = 24;
 const monthIndex = (d: string) => (+d.slice(0, 4) - 2025) * 12 + +d.slice(5, 7) - 1;
 
 export function estimate(raw: RawScan): Detail {
-  const id = raw.repo.toLowerCase(), from = SHARED[id], theirs = new Set(from?.marked), likely = LIKELY.repos[id] ?? null;
+  const id = raw.repo.toLowerCase(), from = SHARED[id], theirs = new Set(from?.marked), likely = CHECKED.has(id) ? LIKELY.repos[id] ?? null : raw.likely ?? null; // a pasted repo brings its own, from src/unmarked.ts
   if (from) raw = { ...raw, total: Math.max(0, raw.total - from.commits), commits: raw.commits.filter((c) => !theirs.has(c.sha.slice(0, 14))) };
   const fam = FAMILIES.map(() => 0), months = Array.from({ length: MONTHS }, () => FAMILIES.map(() => 0));
   const models = new Map<string, { usd: number; tokens: number; commits: number }>(), tools = new Map<string, number>();
@@ -160,7 +160,7 @@ export function estimate(raw: RawScan): Detail {
   const list = [...prs.values()], withPr = list.filter((p) => p.pr).map((p) => p.usd).sort((a, b) => a - b);
   return {
     repo: raw.repo, scannedAt: raw.scannedAt, commits: raw.total, signed: raw.commits.length, usd, tokens, low, high,
-    marked, likely, checked: CHECKED.has(id), shared: from ? { source: from.source, commits: from.commits } : null,
+    marked, likely, checked: CHECKED.has(id) || raw.likely !== undefined, shared: from ? { source: from.source, commits: from.commits } : null,
     fam, named: raw.commits.length ? named / raw.commits.length : 0, months,
     models: [...models].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.usd - a.usd).slice(0, 12),
     tools: [...tools].map(([name, commits]) => ({ name, commits })).sort((a, b) => b.commits - a.commits).slice(0, 6),

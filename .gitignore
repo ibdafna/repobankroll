@@ -1,2 +1,3 @@
 node_modules
 data/added.json
+__pycache__/
