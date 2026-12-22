@@ -256,45 +256,46 @@ function lines(d) {
   ];
 }
 function share(d) {
-  const url = location.origin + "/" + d.repo, card = `/card/${d.repo}.png?v=${Math.round(d.usd)}`, options = lines(d);
+  const url = location.origin + "/" + d.repo, card = `/card/${d.repo}.png?v=${Math.round(d.usd)}-${d.rank}`, options = lines(d), file = d.repo.replace("/", "-") + "-ai-cost.png";
   let pick = 0;
-  const text = el("textarea", { className: "post", rows: 3, value: options[0], ariaLabel: "What to post" });
-  const go = (label, href, main) => LIVE ? el("a", { className: main ? "btn main" : "btn", href: href(), target: "_blank", rel: "noopener", textContent: label, onclick: (e) => { e.currentTarget.href = href(); } }) : el("span", { className: main ? "btn main" : "btn", textContent: label });
+  const text = el("textarea", { className: "post", rows: 4, value: options[0], ariaLabel: "What to post" });
+  const fitText = () => { text.style.height = "auto"; text.style.height = text.scrollHeight + 2 + "px"; }; // for browsers without field-sizing
+  text.oninput = fitText; requestAnimationFrame(fitText);
   const t = () => text.value.trim(), both = () => `${t()} ${url}`;
+  const go = (label, href, cls = "btn") => LIVE ? el("a", { className: cls, href: href(), target: "_blank", rel: "noopener", textContent: label, onclick: (e) => { e.currentTarget.href = href(); } }) : el("span", { className: cls, textContent: label });
   const copied = (b, words) => { const was = b.textContent; b.textContent = words; setTimeout(() => (b.textContent = was), 1600); };
   const copy = (b, what) => navigator.clipboard?.writeText(what).then(() => copied(b, "Copied"), () => copied(b, "Select it and copy"));
-  const buttons = el("div", { className: "btns" },
-    go("Post on X", () => `https://x.com/intent/post?text=${enc(t())}&url=${enc(url)}`, true),
+  const other = el("button", { type: "button", className: "link", textContent: "Try another line" });
+  other.onclick = () => { pick = (pick + 1) % options.length; text.value = options[pick]; fitText(); };
+  const nets = el("div", { className: "nets" },
     go("Bluesky", () => `https://bsky.app/intent/compose?text=${enc(both())}`),
     go("LinkedIn", () => `https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}`),
     go("Threads", () => `https://www.threads.net/intent/post?text=${enc(both())}`),
     go("Reddit", () => `https://www.reddit.com/submit?url=${enc(url)}&title=${enc(t())}`),
     go("Hacker News", () => `https://news.ycombinator.com/submitlink?u=${enc(url)}&t=${enc(t())}`));
-  const more = el("div", { className: "btns" });
+  const keep = el("div", { className: "keep" });
   if (LIVE) {
-    const c = el("button", { type: "button", className: "btn", textContent: "Copy post and link" }); c.onclick = () => copy(c, both()); more.append(c);
-    more.append(el("a", { className: "btn", href: card, download: d.repo.replace("/", "-") + "-ai-cost.png", textContent: "Download the card" }));
+    const c = el("button", { type: "button", className: "btn", textContent: "Copy post" }); c.onclick = () => copy(c, both());
+    keep.append(c, el("a", { className: "btn", href: card, download: file, textContent: "Save card" }));
     if (navigator.share) {
-      const n = el("button", { type: "button", className: "btn", textContent: "Share from this device" });
+      const n = el("button", { type: "button", className: "btn wide", textContent: "Share from this device" });
       n.onclick = async () => {
         try {
-          const blob = await fetch(card).then((r) => r.blob()), file = new File([blob], d.repo.replace("/", "-") + "-ai-cost.png", { type: "image/png" });
-          await navigator.share(navigator.canShare?.({ files: [file] }) ? { files: [file], text: both() } : { text: t(), url });
+          const blob = await fetch(card).then((r) => r.blob()), f = new File([blob], file, { type: "image/png" });
+          await navigator.share(navigator.canShare?.({ files: [f] }) ? { files: [f], text: both() } : { text: t(), url });
         } catch {}
       };
-      more.prepend(n);
+      keep.append(n);
     }
   }
-  const other = el("button", { type: "button", className: "link", textContent: "Try another line" });
-  other.onclick = () => { pick = (pick + 1) % options.length; text.value = options[pick]; };
   const md = `[![AI tokens](${location.origin}/badge/${d.repo}.svg)](${url})`, badge = el("div", { className: "badge" },
     el("h4", { textContent: "Put it in your README" }),
-    LIVE ? el("img", { src: `/badge/${d.repo}.svg`, alt: `AI tokens: ${usd(d.usd)}`, height: 20 }) : null,
-    el("code", { textContent: md }));
+    LIVE ? el("img", { src: `/badge/${d.repo}.svg?v=${Math.round(d.usd)}`, alt: `AI tokens: ${usd(d.usd)}`, height: 20 }) : null,
+    el("code", { textContent: md, tabIndex: 0 }));
   if (LIVE) { const b = el("button", { type: "button", className: "btn", textContent: "Copy the badge" }); b.onclick = () => copy(b, md); badge.append(b); }
   return el("section", { className: "sharebox", ariaLabel: "Share this repo's cost" },
-    LIVE ? el("a", { className: "card", href: card, target: "_blank", rel: "noopener" }, el("img", { src: card, alt: `Share card: ${d.repo}, ${usd(d.usd)} in AI coding tokens`, width: 1200, height: 630, loading: "lazy" })) : null,
-    el("div", { className: "say" }, el("h3", { textContent: "Post it" }), text, other, buttons, more, badge));
+    el("div", { className: "show" }, LIVE ? el("a", { className: "card", href: card, target: "_blank", rel: "noopener" }, el("img", { src: card, alt: `Share card: ${d.repo}, ${usd(d.usd)} in AI coding tokens`, width: 1200, height: 630, loading: "lazy" })) : null, badge),
+    el("div", { className: "say" }, el("h3", { textContent: "Post it" }), text, other, go("Post on X", () => `https://x.com/intent/post?text=${enc(t())}&url=${enc(url)}`, "btn main"), nets, keep));
 }
 
 // Opening a repo's own address, such as /openclaw/openclaw, opens that repo, and scans it first if it is new.

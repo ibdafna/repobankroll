@@ -33,13 +33,16 @@ export function makers(fam: number[]) {
 }
 
 // An engraved rosette: rings of waves running against each other, each strand in the ink of the money it stands for.
-function medallion(cx: number, cy: number, fam: number[]) {
+const SEAL_GREY = "#3f6f5a";
+function medallion(cx: number, cy: number, fam: number[], k = 0.92, zero = false) {
   const total = fam.reduce((a, b) => a + b, 0), strands: string[] = [];
   const inkFor: string[] = [];
   const order = fam.map((x, i) => [x, i]).filter(([x]) => x > 0).sort((a, b) => b[0] - a[0]);
   const N = 18;
-  for (const [x, i] of order) for (let k = Math.max(1, Math.round((x / (total || 1)) * N)); k > 0 && inkFor.length < N; k--) inkFor.push(INKS[i]);
-  while (inkFor.length < N) inkFor.push(total ? inkFor[inkFor.length % Math.max(1, inkFor.length)] ?? RULE : RULE);
+  const sealInk = (i: number) => (i === INKS.length - 1 ? SEAL_GREY : INKS[i]);
+  for (const [x, i] of order) for (let n = Math.max(1, Math.round((x / (total || 1)) * N)); n > 0 && inkFor.length < N; n--) inkFor.push(sealInk(i));
+  if (zero || !inkFor.length) inkFor.push("#0a7d8c", "#17804e");
+  while (inkFor.length < N) inkFor.push(inkFor[inkFor.length % Math.max(1, inkFor.length)]);
   const ring = (r0: number, amp: number, lobes: number, n: number, sw: number, twist: number) => {
     for (let s = 0; s < n; s++) {
       const ph = (s / n) * Math.PI * 2, pts: string[] = [];
@@ -50,9 +53,9 @@ function medallion(cx: number, cy: number, fam: number[]) {
       strands.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="${inkFor[s % N]}" stroke-width="${sw}" stroke-opacity=".85"/>`);
     }
   };
-  ring(196, 16, 30, N, 1.1, 3);
-  ring(160, 11, 22, N, 1, 2);
-  strands.push(`<circle cx="${cx}" cy="${cy}" r="132" fill="${PAPER}" stroke="${RULE}" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="124" fill="none" stroke="${HAIR}" stroke-width="1"/>`);
+  ring(196 * k, 16 * k, 30, N, 1.1, 3);
+  ring(160 * k, 11 * k, 22, N, 1, 2);
+  strands.push(`<circle cx="${cx}" cy="${cy}" r="${132 * k}" fill="${PAPER}" stroke="${RULE}" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="${124 * k}" fill="none" stroke="${HAIR}" stroke-width="1"/>`);
   return strands.join("");
 }
 
@@ -68,36 +71,61 @@ function border(x: number, y: number, w: number) {
 }
 
 export type CardInput = { repo: string; usd: number; rank: number; of: number; fam: number[]; signed: number; host: string };
+// A name too wide for one line breaks after a hyphen, underscore or dot, onto two lines at no less than 28px, then ends in "...".
+function nameLines(name: string, room: number): { lines: string[]; size: number } {
+  const one = fit("bold", name, 60, room);
+  if (one >= 34) return { lines: [name], size: one };
+  const parts = name.split(/(?<=[-_.])/), size = 30;
+  let a = "", i = 0;
+  while (i < parts.length && width("bold", a + parts[i], size) <= room) a += parts[i++];
+  if (!a) { a = name; i = parts.length; }
+  let b = parts.slice(i).join("");
+  while (b && width("bold", b, size) > room) b = b.slice(0, -2);
+  if (b && b !== parts.slice(i).join("")) b = b.replace(/[-_.]?$/, "") + "...";
+  return { lines: b ? [a, b] : [a], size: b ? size : Math.max(28, fit("bold", a, 60, room)) };
+}
+// Spend by maker in the bar and its key, biggest maker first, so the two read in the same order.
+function barAndKey(fam: number[], x0: number, room: number) {
+  const ms = makers(fam), total = ms.reduce((a, m) => a + m.usd, 0) || 1, out: string[] = [];
+  let x = x0;
+  for (const m of ms) for (const [i, f] of FAMILIES.entries()) if (f.maker === m.maker && fam[i] > 0) { const w = (fam[i] / total) * room; out.push(`<rect x="${x.toFixed(1)}" y="458" width="${Math.max(1, w).toFixed(1)}" height="16" fill="${INKS[i]}"/>`); x += w; }
+  let kx = x0;
+  for (const m of ms.slice(0, 3)) {
+    const i = FAMILIES.findIndex((f) => f.maker === m.maker), label = `${m.maker} ${Math.round(m.share * 100) || "<1"}%`;
+    if (kx + 20 + width("med", label, 21) > x0 + room) break;
+    out.push(`<rect x="${kx}" y="${502 - 13}" width="14" height="14" fill="${INKS[i]}"/>` + text("med", label, kx + 20, 502, 21, SOFT));
+    kx += 20 + width("med", label, 21) + 24;
+  }
+  return out.join("");
+}
 export function cardSvg(c: CardInput) {
   const [own, name] = c.repo.split("/"), W = 1200, H = 630, L = 72, ROOM = 600;
   const zero = !c.signed || c.usd <= 0, amount = money(c.usd);
-  const nameSize = fit("bold", name, 60, ROOM), ownSize = Math.min(30, fit("med", own + "/", 30, ROOM));
-  const amtSize = fit("wide", amount, 150, ROOM);
-  const ms = makers(c.fam), bar: string[] = [];
-  let bx = L; const total = c.fam.reduce((a, b) => a + b, 0) || 1;
-  c.fam.forEach((x, i) => { if (x > 0) { const w = (x / total) * ROOM; bar.push(`<rect x="${bx.toFixed(1)}" y="512" width="${Math.max(1, w).toFixed(1)}" height="16" fill="${INKS[i]}"/>`); bx += w; } });
-  const legend = zero ? "" : ms.slice(0, 3).map((m) => `${m.maker} ${Math.round(m.share * 100) || "<1"}%`).join("     ");
-  const url = `${c.host}/${c.repo}`, urlSize = fit("med", url, 20, 330);
-  const serial = String(c.rank).padStart(4, "0");
+  const ownSize = Math.min(28, fit("med", own + "/", 28, ROOM)), nm = nameLines(name, ROOM);
+  const amtSize = fit("wide", amount, 140, ROOM - 20), amtY = 384;
+  const full = `${c.host}/${c.repo}`, url = width("med", full, 20) <= 340 ? full : c.host;
+  const serial = String(c.rank).padStart(4, "0"), CX = 926, CY = 322;
+  const nameAt = (i: number) => 180 + nm.size * 1.08 + i * nm.size * 1.15;
   const inner = zero
-    ? [text("wide", "NO", 930, 305, 40, SERIAL, { anchor: "middle" }), text("wide", "MARKS", 930, 352, 40, SERIAL, { anchor: "middle" })]
-    : [text("med", "RANK", 930, 262, 20, SOFT, { anchor: "middle", spacing: 3 }), text("wide", `#${num(c.rank)}`, 930, 340, fit("wide", `#${num(c.rank)}`, 78, 210), SERIAL, { anchor: "middle" }), text("med", `of ${num(c.of)} repos`, 930, 384, 22, SOFT, { anchor: "middle" })];
+    ? [text("wide", "HAND", CX, CY - 4, fit("wide", "WRITTEN", 40, 200), "#0a7d8c", { anchor: "middle" }), text("wide", "WRITTEN", CX, CY + 44, fit("wide", "WRITTEN", 40, 200), "#0a7d8c", { anchor: "middle" })]
+    : [text("med", "RANK", CX, CY - 56, 20, SOFT, { anchor: "middle", spacing: 3 }), text("wide", `#${num(c.rank)}`, CX, CY + 22, fit("wide", `#${num(c.rank)}`, 76, 190), SERIAL, { anchor: "middle" }), text("med", `of ${num(c.of)} repos`, CX, CY + 66, 22, SOFT, { anchor: "middle" })];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <rect width="${W}" height="${H}" fill="${PAPER}"/>
 <rect x="22" y="22" width="${W - 44}" height="${H - 44}" fill="none" stroke="${INK}" stroke-width="2.5"/>
 <rect x="32" y="32" width="${W - 64}" height="${H - 64}" fill="none" stroke="${RULE}" stroke-width="1"/>
 ${border(44, 46, W - 88)}${border(44, H - 46, W - 88)}
-${medallion(930, 318, c.fam)}
+${medallion(CX, CY, c.fam, 0.92, zero)}
 ${inner.join("")}
 ${text("wide", SITE.toUpperCase(), L, 112, 24, INK, { spacing: 3 })}
 ${text("med", `No. ${serial}`, W - 64, 112, 24, SERIAL, { anchor: "end", spacing: 2 })}
-${text("med", own + "/", L, 182, ownSize, SOFT)}
-${text("bold", name, L, 182 + nameSize * 1.05, nameSize, INK)}
-${text("wide", amount, L, 420, amtSize, INK)}
-${text("med", zero ? "No agent signed a commit since January 2025" : "in AI coding tokens since January 2025", L, 466, 27, SOFT)}
-${zero ? text("med", "Handwritten, as far as the commits say.", L, 504, 22, SOFT) : bar.join("") + text("med", legend, L, 562, 20, SOFT)}
-${text("med", url, W - 64, 590, urlSize, SOFT, { anchor: "end" })}
-${zero ? "" : text("med", "Estimated minimum at list prices", L, 590, 20, SOFT)}
+${text("med", own + "/", L, 180, ownSize, SOFT)}
+${nm.lines.map((l, i) => text("bold", l, L, nameAt(i), nm.size, INK)).join("")}
+${text("wide", amount, L - 6, amtY, amtSize, INK)}
+${zero
+    ? text("bold", "Handwritten, as far as the commits say.", L, 432, 30, INK) + text("med", "No agent signed a commit since January 2025", L, 470, 22, SOFT)
+    : text("med", "in AI coding tokens since January 2025", L, 424, 27, SOFT) + barAndKey(c.fam, L, ROOM)}
+${zero ? "" : text("med", "Estimated minimum at list prices", L, 552, 20, SOFT)}
+${text("med", url, W - 64, 552, 20, SOFT, { anchor: "end" })}
 </svg>`;
 }
 
@@ -106,7 +134,7 @@ export function homeSvg(h: HomeInput) {
   const W = 1200, H = 630, L = 72;
   const head = ["Stars are free.", "Tokens are not."], hs = Math.min(fit("wide", head[0], 54, 600), fit("wide", head[1], 54, 600));
   const rows = h.top.slice(0, 3).map((t, i) => {
-    const y = 380 + i * 50, label = `${i + 1}  ${t.repo}`, s = fit("bold", label, 27, 450);
+    const y = 378 + i * 46, label = `${i + 1}  ${t.repo}`, s = fit("bold", label, 27, 450);
     return text("bold", `${i + 1}`, L, y, 27, SERIAL) + text("bold", t.repo, L + 34, y, s, INK) + text("med", money(t.usd), L + 600, y, 27, INK, { anchor: "end" });
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -114,15 +142,15 @@ export function homeSvg(h: HomeInput) {
 <rect x="22" y="22" width="${W - 44}" height="${H - 44}" fill="none" stroke="${INK}" stroke-width="2.5"/>
 <rect x="32" y="32" width="${W - 64}" height="${H - 64}" fill="none" stroke="${RULE}" stroke-width="1"/>
 ${border(44, 46, W - 88)}${border(44, H - 46, W - 88)}
-${medallion(930, 318, h.fam)}
-${text("med", "ALL REPOS", 930, 268, 20, SOFT, { anchor: "middle", spacing: 3 })}
-${text("wide", money(h.total), 930, 336, fit("wide", money(h.total), 64, 220), INK, { anchor: "middle" })}
-${text("med", `across ${num(h.repos)}`, 930, 378, 22, SOFT, { anchor: "middle" })}
+${medallion(926, 322, h.fam)}
+${text("med", "ALL REPOS", 926, 268, 20, SOFT, { anchor: "middle", spacing: 3 })}
+${text("wide", money(h.total), 926, 338, fit("wide", money(h.total), 64, 200), INK, { anchor: "middle" })}
+${text("med", `across ${num(h.repos)} repos`, 926, 378, 22, SOFT, { anchor: "middle" })}
 ${text("wide", SITE.toUpperCase(), L, 112, 24, INK, { spacing: 3 })}
 ${text("wide", head[0], L, 196, hs, INK)}${text("wide", head[1], L, 196 + hs * 1.15, hs, INK)}
-${text("med", "GitHub's most starred repos, ranked by AI tokens.", L, 318, 22, SOFT)}
+${text("med", "GitHub's most starred repos, ranked by AI token cost.", L, 318, 22, SOFT)}
 ${rows.join("")}
-${text("med", `What did yours cost?  ${h.host}`, L, 590, 22, SOFT)}
+${text("bold", "What did yours cost?", L, 552, 28, INK)}${text("med", h.host, W - 64, 552, 20, SOFT, { anchor: "end" })}
 </svg>`;
 }
 
@@ -136,7 +164,7 @@ export function badgeSvg(usd: number | null) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" role="img" aria-label="${left}: ${esc(right)}"><title>${left}: ${esc(right)}</title>
 <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
 <clipPath id="r"><rect width="${w}" height="20" rx="3" fill="#fff"/></clipPath>
-<g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#555"/><rect x="${lw}" width="${rw}" height="20" fill="${usd === null ? "#9f9f9f" : SERIAL}"/><rect width="${w}" height="20" fill="url(#s)"/></g>
+<g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#555"/><rect x="${lw}" width="${rw}" height="20" fill="${usd === null ? "#9f9f9f" : usd <= 0 ? "#2e6b4f" : SERIAL}"/><rect width="${w}" height="20" fill="url(#s)"/></g>
 <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
 <text x="${lw / 2}" y="15" fill="#010101" fill-opacity=".3">${left}</text><text x="${lw / 2}" y="14">${left}</text>
 <text x="${lw + rw / 2}" y="15" fill="#010101" fill-opacity=".3">${esc(right)}</text><text x="${lw + rw / 2}" y="14">${esc(right)}</text></g></svg>`;

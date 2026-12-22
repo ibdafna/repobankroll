@@ -84,18 +84,21 @@ input[type=range] { width: 100%; height: 2rem; accent-color: var(--serial); marg
 footer { margin-top: clamp(4rem, 8vw, 7rem); padding-block: 1.5rem 2.5rem; color: var(--soft); font-size: .9375rem; border-top: 1px solid var(--rule); }
 
 /* Sharing: the card, the words to post and where to post them. */
-.sharebox { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 1.25rem 1.75rem; align-items: start; padding-bottom: 1.5rem; border-bottom: 1px solid var(--hair); }
+.sharebox { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 1.25rem 1.75rem; align-items: start; padding-bottom: 1.5rem; border-bottom: 1px solid var(--rule); }
+.show { display: grid; gap: 1.1rem; min-width: 0; }
 .sharebox .card { display: block; border: 1px solid var(--rule); background: var(--paper); line-height: 0; } .sharebox .card img { width: 100%; height: auto; }
 .say { display: grid; gap: .6rem; min-width: 0; } .say h3 { margin-bottom: -.1rem; }
-.post { width: 100%; resize: vertical; min-height: 5.5rem; padding: .7rem .8rem; border: 1.5px solid var(--ink); border-radius: 0; background: var(--paper); font: inherit; line-height: 1.4; }
-.btns { display: flex; flex-wrap: wrap; gap: .45rem; }
-.btn { display: inline-flex; align-items: center; min-height: 2.5rem; padding: .45rem .9rem; border: 1.5px solid var(--ink); background: none; color: inherit; font-weight: 600; text-decoration: none; line-height: 1.2; }
-.btn:hover { background: var(--ink); color: var(--paper); } .btn.main { background: var(--ink); color: var(--paper); } .btn.main:hover { background: var(--soft); border-color: var(--soft); }
+.post { width: 100%; field-sizing: content; min-height: 140px; resize: none; overflow: hidden; padding: .7rem .8rem; border: 1.5px solid var(--ink); border-radius: 0; background: var(--paper); font: inherit; line-height: 1.45; }
+.btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 2.75rem; padding: .45rem .8rem; border: 1.5px solid var(--rule); background: none; color: inherit; font-weight: 600; text-decoration: none; line-height: 1.2; }
+.btn:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.btn.main { min-height: 3rem; background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 1.0625rem; } .btn.main:hover { background: var(--soft); border-color: var(--soft); }
+.nets { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: .5rem; }
+.keep { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .5rem; } .keep .wide { grid-column: 1 / -1; }
 .link { justify-self: start; background: none; border: 0; padding: .1rem 0; color: var(--soft); text-decoration: underline; text-underline-offset: .2em; }
-.badge { display: grid; gap: .45rem; justify-items: start; margin-top: .6rem; padding-top: .8rem; border-top: 1px solid var(--hair); } .badge h4 { font-size: .9375rem; font-weight: 650; }
-.badge code { display: block; max-width: 100%; font: .8125rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--soft); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.badge { display: grid; gap: .75rem; justify-items: start; min-width: 0; } .badge h4 { font-size: .9375rem; font-weight: 650; }
+.badge code { display: block; width: 100%; padding: .75rem; border: 1px solid var(--rule); background: var(--paper); font: .8125rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--soft); white-space: pre; overflow-x: auto; }
 #result { margin-top: 1.25rem; max-width: 52rem; } #result .sharebox { padding: 1rem; background: var(--lift); border: 1px solid var(--hair); }
-@media (max-width: 860px) { .sharebox { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .sharebox { grid-template-columns: 1fr; } .show { display: contents; } .sharebox .card { order: 1; } .say { order: 2; } .badge { order: 3; padding-top: 1rem; border-top: 1px solid var(--hair); } }
 @media (max-width: 1320px) { .note { grid-template-columns: minmax(0, 1fr) minmax(0, 26rem); } .value strong { font-size: 1.6rem; } .value span { max-width: 9.5rem; font-size: .875rem; } .cols, .row { grid-template-columns: 2.3rem minmax(9rem, 1.9fr) minmax(2.5rem, .6fr) 4.6rem 3.7rem 4.2rem 4.4rem; gap: 0 .6rem; } .open { padding-left: 3.7rem; } .two { grid-template-columns: 1fr; } }
 @media (max-width: 1080px) {
   .note { display: flex; flex-direction: column; } .left { display: contents; } .note > .left { padding: 0; } .plate { order: 1; position: relative; width: 100%; height: auto; margin: 0 0 1.5rem; } #ranking { order: 2; }
