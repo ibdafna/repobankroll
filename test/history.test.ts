@@ -65,3 +65,13 @@ test("a maker's own tool counts as that maker's even when the model is missing",
   expect(maker("claude-opus-5.5", "Codex")).toBe("Anthropic"); // the named model wins over the tool
   expect(["gpt-6.3-astra", "gpt-6", "gpt-5.6-sol"].map((m) => FAMILIES[familyOf(m, "Codex")].name)).toEqual(["GPT-6 Astra", "Other GPT-6", "GPT-5"]);
 });
+
+test("unmarked work is added to a repo's figure, and borrowed commits are not", async () => {
+  const { estimate, LIKELY, FAMILIES } = await import("../src/estimate");
+  const id = Object.keys(LIKELY.repos)[0], l = LIKELY.repos[id], bare = { repo: id, scannedAt: "", total: l.of, bots: 0, stated: 0, commits: [] };
+  const e = estimate(bare);
+  expect(e.usd).toBeCloseTo(l.usd, 2); expect(e.marked).toBe(0); expect(e.fam[FAMILIES.length - 1]).toBeCloseTo(l.usd, 2);
+  expect(e.months.flat().reduce((a, b) => a + b, 0)).toBeCloseTo(l.usd, -2);
+  const none = estimate({ ...bare, repo: "nobody/unknown" }); expect(none.usd).toBe(0); expect(none.likely).toBeNull(); expect(none.checked).toBe(false);
+  expect(estimate({ ...bare, repo: "anywhere-labs/dsh-desktop", total: 10_000 }).shared?.source).toBe("deepseek-ai/deepseek-harness");
+});

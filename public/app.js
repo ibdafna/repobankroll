@@ -4,7 +4,7 @@ const root = document.documentElement, dark = () => (root.dataset.light ? root.d
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, F = D.families.length, M = 24;
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const el = (t, p = {}, ...kids) => { const n = Object.assign(document.createElement(t), p); n.append(...kids.filter((k) => k != null)); return n; };
-const ink = (f) => `var(--ink${f})`, hatch = (f) => (!D.families[f].open ? "" : f === F - 1 ? "un any" : "un");
+const ink = (f) => `var(--ink${f})`, hatch = (f) => (!D.families[f].open ? "" : f === F - 2 ? "un any" : "un");
 
 // Estimates are shown to two or three figures, never more than they deserve.
 const sig = (x, n = 3) => (x ? +x.toPrecision(n) : 0);
@@ -135,8 +135,14 @@ function detail(r, d) {
   const tbl = (cap, head, body) => el("table", {}, el("caption", { textContent: cap }), el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...body));
   return [
     share(d),
-    el("p", { className: "sum" }, `${num(d.signed)} of ${num(d.commits)} commits since January 2025 carry an agent's mark${d.branchOnly ? `, ${num(d.branchOnly)} of them only through a branch name` : ""}. The likely cost is between ${usd(d.low)} and ${usd(d.high)}. `,
-      d.guessed > 0.02 * d.usd ? `${usd(d.guessed)} of the ${usd(d.usd)} rests on our assumption about which model the tool ran. ` : "Nearly every commit names its model. ",
+    d.usd > 0 ? el("dl", { className: "split" },
+      el("div", {}, el("dt", { textContent: "Marked by an agent" }), el("dd", {}, el("b", { textContent: usd(d.marked) }), ` ${num(d.signed)} commits`)),
+      el("div", {}, el("dt", { textContent: "Likely agent work, no mark" }), el("dd", {}, el("b", { textContent: d.likely ? usd(d.likely.usd) : d.checked ? "None found" : "Not checked yet" }), d.likely ? ` about ${pct(d.likely.share)} of ${num(d.likely.of)} unmarked commits` : ""))) : null,
+    el("p", { className: "sum" }, `The likely cost is between ${usd(d.low)} and ${usd(d.high)}. `,
+      d.likely ? `The unmarked part is an estimate for the whole repo, from a sample of its commits. It does not say who wrote any one of them. ` : d.checked ? "" : "This repo was scanned by a visitor, so only its marked commits are counted. ",
+      d.shared ? `${num(d.shared.commits)} commits came from ${d.shared.source} and count there. ` : "",
+      d.branchOnly ? `${num(d.branchOnly)} of the marked commits are known only by a branch name. ` : "",
+      !d.signed ? "" : d.guessed > 0.02 * d.marked ? `${usd(d.guessed)} of the marked ${usd(d.marked)} rests on our assumption about which model the tool ran. ` : "Nearly every marked commit names its model. ",
       d.perPr.count > 5 ? `A typical pull request with agent work cost ${usd(d.perPr.median)}. ` : "", el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })),
     el("div", { className: "two" },
       el("div", {}, el("h3", { textContent: "Spend by month" }), chart, el("div", { className: "ends" }, el("span", { textContent: "January 2025" }), el("span", { textContent: `${usd(top)} at the highest` }), el("span", { textContent: "Now" }))),
@@ -176,7 +182,7 @@ $("#find").onsubmit = async (e) => {
     }
     if (j.error) return say(j.error);
     const d = await fetch("/api/repo/" + repo).then((r) => r.json());
-    if (!d.signed) { filter = ""; render(); address(d.repo); say(`${d.repo}: no commit since January 2025 carries an agent's mark, so there is nothing to price. ${num(d.commits)} commits read.`); $("#clear").hidden = false; result.replaceChildren(share(d)); result.hidden = false; return; }
+    if (!d.usd) { filter = ""; render(); address(d.repo); say(`${d.repo}: no commit since January 2025 carries an agent's mark, so there is nothing to price. ${num(d.commits)} commits read.`); $("#clear").hidden = false; result.replaceChildren(share(d)); result.hidden = false; return; }
     const r = { r: d.repo, n: d.rank, s: d.starRank, st: d.stars, u: d.usd, t: d.tokens / 1e6, c: d.commits, a: d.signed, f: d.fam, m: d.months, l: d.lang, d };
     rows.forEach((x) => { if (x.n >= r.n) x.n++; }); rows.push(r); land(r);
   } catch { say("The connection dropped. Press Scan to pick it up again."); } finally { $("#go").disabled = false; }
@@ -188,19 +194,21 @@ function land(r) {
 
 /* ---------- Method ---------- */
 const T = D.totals, K = D.model, cv = (k, l) => Math.exp(k.a + k.b * Math.log(Math.max(1, l)));
-$("#lede").textContent = `AI agents leave their mark on the commits they write. We read ${num(T.commits)} commits made since January 2025 in GitHub's ${num(T.top)} most starred repos, found ${num(T.signed)} with an agent's mark, and estimated what each one cost. Agents leave a mark on only about half of their work, so every figure here is a floor.`;
+$("#lede").textContent = `AI agents leave their mark on the commits they write. We read ${num(T.commits)} commits made since January 2025 in GitHub's ${num(T.top)} most starred repos, found ${num(T.signed)} with an agent's mark, and estimated what each one cost. Most agent work carries no mark, so we also estimate how much of the rest agents likely wrote.`;
 $("#steps").append(...[
   ["Find the marks", `Claude Code, Codex, Copilot, Cursor, Devin and others leave a mark in the commit: a co-author line, a footer, a bot account, or the branch name of its pull request, which we read from GitHub. Review bots, dependency bots and people who happen to be called Claude are left out. Each change is counted once.`],
-  ["Find the model", `${pct(T.named / T.signed)} of these commits name the exact model. For the rest we use the mix of models the same tool named that quarter, or its usual default when too few did. A commit marked only Codex counts as OpenAI and one marked only Claude Code as Anthropic, and one marked only Gemini CLI or Jules as Google. Copilot, Cursor and Devin run several makers' models, so theirs stays unknown. Reasoning effort is stated on only ${num(T.effort)} commits, so we cannot price it.`],
+  ["Estimate what nobody marked", `Agents often leave no mark, so we look at a random sample of up to 100 unmarked commits per repo, ${num(D.unmarked.sampled)} in all. A classifier reads the message and the change and scores how much it looks like an agent's work. It learned from ${num(D.unmarked.known)} commits whose author is known. We then correct for its mistakes, by size of change and by how often it wrongly flags that repo's own older commits. The result is a share for the whole repo, never a verdict on one commit. It adds ${usd(T.usd - T.marked)} to the ${usd(T.marked)} that carries a mark.`],
+  ["Find the model", `${pct(T.named / T.signed)} of the marked commits name the exact model. For the rest we use the mix of models the same tool named that quarter, or its usual default when too few did. A commit marked only Codex counts as OpenAI and one marked only Claude Code as Anthropic, and one marked only Gemini CLI or Jules as Google. Copilot, Cursor and Devin run several makers' models, so theirs stays unknown. Reasoning effort is stated on only ${num(T.effort)} commits, so we cannot price it.`],
   ["Compare with real sessions", `${num(K.commit.rows)} commits and ${num(K.squash.rows)} pull requests in ${K.sources} public repos publish the tokens they used. From them we take the average for a change of each size. Where we can see the separate commits inside a pull request, their number counts too: more rounds of work cost more. Lockfiles, vendored and generated files do not count as size. An agent reads more of a big codebase before it changes anything: in the records, the same change cost ${K.size.large.toFixed(2)} times the average in codebases of ${num(K.size.split)} files or more, and ${K.size.small.toFixed(2)} times in smaller ones. We adjust for that.`],
   ["Price it", `About ${Math.round(K.mix.claude[2] * 100)} in 100 tokens are the agent rereading its own context at the cheap cached rate. Each kind of token is priced at the model's public list price today.`],
 ].map(([h, p]) => el("div", {}, el("h3", { textContent: h }), el("p", { textContent: p }))));
 $("#limits-l").append(...[
-  ["Work without a mark", `Some repos stamp every commit an agent helped write, whatever the agent's own settings. Of ${num(K.catch.all.commits)} such commits, only ${pct(K.catch.all.caught / K.catch.all.commits)} carried a mark we can read: ${pct(K.catch.claude.caught / K.catch.claude.commits)} of Claude Code's and ${pct(K.catch.codex.caught / K.catch.codex.commits)} of Codex's. So the real total is probably about twice what is shown here. Codex rarely signs a commit, and often only the branch name of its pull request gives it away, so OpenAI is undercounted most. A repo low on this list may simply be quiet about its agents. We never guess that a person's commit was written by an agent.`],
+  ["Who wrote the unmarked work", `This is the least certain part. On repos it had never seen, the classifier found 84 to 91 percent of agent commits. It also flags some people's work, most often large, tidy changes. We measured that on commits from early 2025, when hardly anyone used coding agents, and took it off. As a check, it finds almost nothing until autumn 2025, and nothing in Linux, curl, or in Zig and Servo, which ban AI-written code. If people were wrongly flagged three times as often as we think, the unmarked total would be ${usd(D.unmarked.sens["3"])}. A repo with no mark at all gets a figure only when its whole range is above zero.`],
+  ["Work without a mark", `Some repos stamp every commit an agent helped write, whatever the agent's own settings. Of ${num(K.catch.all.commits)} such commits, only ${pct(K.catch.all.caught / K.catch.all.commits)} carried a mark we can read: ${pct(K.catch.claude.caught / K.catch.claude.commits)} of Claude Code's and ${pct(K.catch.codex.caught / K.catch.codex.commits)} of Codex's. Codex rarely signs a commit, and often only the branch name of its pull request gives it away, so OpenAI's share is undercounted most. We don't know whose models did the unmarked work, so it stands apart from every maker.`],
   ["Work that never landed", "Abandoned branches, failed attempts, reviews and planning cost tokens too. Only changes that reached the main branch are here."],
   ["What was really paid", "These are public list prices. Actual plans and payments are private, and a flat subscription can cost far less per token."],
   ["Precision", `This is an estimate, and neighbours in the ranking could easily swap places. We tested it on repos it had never seen. By their commits, ${K.commit.within2x} of ${K.commit.within2xOf} came within two times of the recorded tokens, and eight in ten fell between ${K.commit.lo.toFixed(1)} and ${K.commit.hi.toFixed(1)} times our figure. By their pull requests, ${K.merge.within2x} of ${K.merge.within2xOf} came within two times. A single commit can be much further off.`],
-  ["Checked against real spending", "The owner of one private repo, built almost entirely by coding agents, shared six weeks of its token records: about $55,000 at list prices. From its commits alone we estimated $2,600, because its agents sign with a name we don't treat as an agent. Counting those commits too, we came to $30,500: a little over half the real figure, and inside our usual range. The rest went on how hard its agents worked on each change, with reviews, retries and second opinions, and the records also miss one of its agents. A repo worked this heavily sits at the high end of the gap, so treat every figure here as a floor."],
+  ["Checked against real spending", "The owner of one private repo, built almost entirely by coding agents, shared six weeks of its token records: about $55,000 at list prices. Counting every commit its agents made, we came to $30,500: a little over half the real figure, and inside our usual range. That tests the cost of a change, not the search for unmarked work, which we could not run on private code. The rest went on how hard its agents worked on each change, with reviews, retries and second opinions, and the records also miss one of its agents. A repo worked this heavily sits at the high end of the gap, so the figures here are more likely low than high."],
 ].flatMap(([h, p]) => [el("dt", { textContent: h }), el("dd", { textContent: p })]));
 const when = new Date(D.updated).toLocaleString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long", timeStyle: "short" });
 $("#foot").textContent = `Last scan ${when} PT. Prices read from the Anthropic, OpenAI and Google pricing pages on December 21, 2026.`;
@@ -244,14 +252,14 @@ const enc = encodeURIComponent;
 const short = (x) => (x >= 1e6 ? "$" + sig(x / 1e6) + "M" : x >= 1e4 ? "$" + sig(x / 1e3) + "K" : usd(x));
 function lines(d) {
   const usd = short, rk = d.rank ? `#${num(d.rank)} of ${num(Math.max(D.totals.repos, d.rank))}` : "", site = D.site;
-  if (!d.signed) return [
+  if (!d.usd) return [
     `${d.repo}: $0 in AI coding tokens. Not one commit since January 2025 carries an agent's mark. Still free-to-play.`,
     `Handwritten, as far as the commits say: ${d.repo} has no AI agent's mark since 2025. What did yours cost?`,
   ];
   return [
     `${d.repo} has run up about ${usd(d.usd)} in AI coding tokens since January 2025. That's ${rk} on ${site}. What did yours cost?`,
     `Stars are free. Tokens are not. ${d.repo}: ${usd(d.usd)} in AI coding tokens since 2025, ${rk} on ${site}.`,
-    `The AI agents' bill for ${d.repo}: about ${usd(d.usd)} since January 2025, and that's only the commits they signed.`,
+    `The AI agents' bill for ${d.repo}: about ${usd(d.usd)} since January 2025. Nobody asked them to sign for it.`,
     `${d.repo}'s repo bankroll since 2025: ${usd(d.usd)} in AI coding tokens, ${rk}. What's yours?`,
   ];
 }

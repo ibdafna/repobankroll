@@ -27,6 +27,7 @@ export const FAMILIES: { maker: string; name: string; open?: true }[] = [
   { maker: "Google", name: "Gemini 4 Neon" }, { maker: "Google", name: "Other Gemini 4" }, { maker: "Google", name: "Gemini 3, 2.5" }, { maker: "Google", name: "Google tools, model not named", open: true },
   { maker: "Other makers", name: "Grok, DeepSeek, GLM" },
   { maker: "Maker unknown", name: "Copilot, Cursor, etc.", open: true },
+  { maker: "No mark", name: "Likely agent work that nobody marked" }, // see LIKELY below; always the last one
 ];
 // Without a model, a maker's own tool still says whose model ran. Where such commits do name one, it is the maker's own 99 times in 100.
 const OWN_TOOL: Record<string, number> = { "Claude Code": 3, Codex: 7, "Gemini CLI": 11, Jules: 11 };
@@ -98,6 +99,14 @@ export function tokensPerCommit(commits: AgentCommit[]): number[] {
   return own;
 }
 
+// Agent work that carries no mark, estimated for each ranked repo as a whole from a sample of its unmarked commits
+// (research/classify). It says how much of the unmarked work is likely an agent's, never which commit is.
+export type Likely = { commits: number; of: number; share: number; usd: number; low: number; high: number; tokens: number; months: Record<string, number> };
+export const LIKELY: { meta: any; checked: string[]; repos: Record<string, Likely> } = await Bun.file(`${DATA}/unmarked.json`).json().catch(() => ({ meta: null, checked: [], repos: {} }));
+const CHECKED = new Set(LIKELY.checked);
+// Commits a repo carries over from another ranked repo it grew out of. They count there, not here.
+const SHARED: Record<string, { source: string; commits: number; marked: string[] }> = await Bun.file(`${DATA}/shared.json`).json().catch(() => ({}));
+
 export type Summary = {
   repo: string; scannedAt: string; commits: number; signed: number; usd: number; tokens: number; low: number; high: number;
   fam: number[]; named: number; // dollars by family; share of signed commits that name the model
@@ -108,6 +117,8 @@ export type Detail = Summary & {
   tools: { name: string; commits: number }[];
   prs: { pr: number | null; sha: string; title: string; usd: number; tokens: number; commits: number; lines: number; date: string }[];
   perPr: { count: number; median: number };
+  marked: number; likely: Likely | null; checked: boolean; // dollars that carry a mark; the likely rest; whether its unmarked commits were looked at
+  shared: { source: string; commits: number } | null;
   effort: number; guessed: number; branchOnly: number;   // dollars resting on an assumed model; commits known only by branch name
 };
 
@@ -115,6 +126,8 @@ export const MONTHS = 24;
 const monthIndex = (d: string) => (+d.slice(0, 4) - 2025) * 12 + +d.slice(5, 7) - 1;
 
 export function estimate(raw: RawScan): Detail {
+  const id = raw.repo.toLowerCase(), from = SHARED[id], theirs = new Set(from?.marked), likely = LIKELY.repos[id] ?? null;
+  if (from) raw = { ...raw, total: Math.max(0, raw.total - from.commits), commits: raw.commits.filter((c) => !theirs.has(c.sha.slice(0, 14))) };
   const fam = FAMILIES.map(() => 0), months = Array.from({ length: MONTHS }, () => FAMILIES.map(() => 0));
   const models = new Map<string, { usd: number; tokens: number; commits: number }>(), tools = new Map<string, number>();
   const prs = new Map<string, Detail["prs"][0]>();
@@ -137,9 +150,17 @@ export function estimate(raw: RawScan): Detail {
     if (p) { p.usd += cost; p.tokens += t; p.commits++; p.lines += c.lines; }
     else prs.set(key, { pr, sha: c.sha, title: (pr && !c.squash && raw.titles?.[pr]) || c.subject.replace(/\s*\(#\d+\)\s*$/, ""), usd: cost, tokens: t, commits: 1, lines: c.lines, date: c.date });
   }
+  const marked = usd;
+  let low = usd * model.commit.lo, high = usd * model.commit.hi; // eight in ten repos held out of the fit fell inside this
+  if (likely) {
+    const f = FAMILIES.length - 1; fam[f] += likely.usd; usd += likely.usd; tokens += likely.tokens; low += likely.low * model.commit.lo; high += likely.high * model.commit.hi;
+    for (const [k, share] of Object.entries(likely.months)) { const mi = monthIndex(k); if (mi >= 0 && mi < MONTHS) months[mi][f] += likely.usd * share; }
+    models.set("Likely agent work, no mark", { usd: likely.usd, tokens: likely.tokens, commits: likely.commits });
+  }
   const list = [...prs.values()], withPr = list.filter((p) => p.pr).map((p) => p.usd).sort((a, b) => a - b);
   return {
-    repo: raw.repo, scannedAt: raw.scannedAt, commits: raw.total, signed: raw.commits.length, usd, tokens, low: usd * model.commit.lo, high: usd * model.commit.hi, // eight in ten repos held out of the fit fell inside this
+    repo: raw.repo, scannedAt: raw.scannedAt, commits: raw.total, signed: raw.commits.length, usd, tokens, low, high,
+    marked, likely, checked: CHECKED.has(id), shared: from ? { source: from.source, commits: from.commits } : null,
     fam, named: raw.commits.length ? named / raw.commits.length : 0, months,
     models: [...models].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.usd - a.usd).slice(0, 12),
     tools: [...tools].map(([name, commits]) => ({ name, commits })).sort((a, b) => b.commits - a.commits).slice(0, 6),

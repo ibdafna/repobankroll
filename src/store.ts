@@ -39,6 +39,6 @@ export async function addScan(raw: RawScan) {
 }
 // One short row per repo for the table: the page asks for the rest when a row opens.
 export const row = (e: Entry) => ({
-  r: e.repo, n: e.rank, s: e.starRank, st: e.stars, u: Math.round(e.usd * 100) / 100, t: Math.round(e.tokens / 1e6), c: e.commits, a: e.signed,
+  r: e.repo, n: e.rank, s: e.starRank, st: e.stars, u: Math.round(e.usd * 100) / 100, t: Math.round(e.tokens / 1e6), c: e.commits, a: e.signed + (e.likely?.commits ?? 0),
   f: e.fam.map((x) => Math.round(x)), m: e.months.map((m) => m.map((x) => Math.round(x))), l: e.lang, ...(e.added ? { x: 1 } : {}),
 });

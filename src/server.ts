@@ -1,6 +1,6 @@
 import { scan } from "./scan";
 import { addScan, getEntry, getRanked, row, TOP_COUNT } from "./store";
-import { FAMILIES, model } from "./estimate";
+import { FAMILIES, model, LIKELY } from "./estimate";
 import { SITE, cardSvg, homeSvg, badgeSvg, png, money } from "./card";
 import { gzipSync } from "bun";
 
@@ -36,9 +36,9 @@ const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").rep
 // What a social site shows when someone posts a link: title, line and picture, for the home page or one repo.
 function meta(origin: string, repo?: string) {
   const all = getRanked(), e = repo ? getEntry(repo) : undefined, url = origin + (e ? "/" + e.repo : repo ? "/" + repo : "/");
-  const title = e ? (e.signed ? `${e.repo}: about ${money(e.usd)} in AI coding tokens` : `${e.repo}: no AI agent's mark since 2025`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: GitHub's most starred repos, ranked by what they cost in AI tokens`;
+  const title = e ? (e.usd > 0 ? `${e.repo}: about ${money(e.usd)} in AI coding tokens` : `${e.repo}: no AI agent's mark since 2025`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: GitHub's most starred repos, ranked by what they cost in AI tokens`;
   const line = e
-    ? e.signed ? `Number ${e.rank.toLocaleString("en-US")} of ${all.length.toLocaleString("en-US")} repos by the AI coding tokens spent writing it since January 2025. What did yours cost?` : `No commit since January 2025 carries an agent's mark. What did yours cost?`
+    ? e.usd > 0 ? `Number ${e.rank.toLocaleString("en-US")} of ${all.length.toLocaleString("en-US")} repos by the AI coding tokens spent writing it since January 2025. What did yours cost?` : `No commit since January 2025 carries an agent's mark. What did yours cost?`
     : `Stars are free. Tokens are not. Paste any public GitHub repo to see what AI agents cost to write it.`;
   const img = origin + (e ? `/card/${e.repo}.png?v=${Math.round(e.usd)}` : "/card.png");
   return [`<meta property="og:type" content="website">`, `<meta property="og:site_name" content="${attr(SITE)}">`, `<meta property="og:url" content="${attr(url)}">`, `<meta property="og:title" content="${attr(title)}">`, `<meta property="og:description" content="${attr(line)}">`, `<meta property="og:image" content="${attr(img)}">`, `<meta property="og:image:width" content="1200">`, `<meta property="og:image:height" content="630">`, `<meta property="og:image:alt" content="${attr(title)}">`, `<meta name="twitter:card" content="summary_large_image">`, `<meta name="twitter:title" content="${attr(title)}">`, `<meta name="twitter:description" content="${attr(line)}">`, `<meta name="twitter:image" content="${attr(img)}">`, `<link rel="canonical" href="${attr(url)}">`].join("\n");
@@ -53,9 +53,10 @@ async function shell(origin: string, repo?: string) {
 async function renderHtml() {
   const all = getRanked(), sum = (f: (e: (typeof all)[0]) => number) => all.reduce((a, e) => a + f(e), 0);
   const data = {
-    families: FAMILIES, rows: all.filter((e) => e.signed > 0).map(row),
-    totals: { repos: all.length, top: TOP_COUNT, commits: sum((e) => e.commits), signed: sum((e) => e.signed), usd: sum((e) => e.usd), tokens: sum((e) => e.tokens), effort: sum((e) => e.effort), fam: FAMILIES.map((_, f) => sum((e) => e.fam[f])), named: sum((e) => e.named * e.signed), quiet: all.filter((e) => !e.signed).length },
+    families: FAMILIES, rows: all.filter((e) => e.usd > 0).map(row),
+    totals: { repos: all.length, top: TOP_COUNT, commits: sum((e) => e.commits), signed: sum((e) => e.signed), usd: sum((e) => e.usd), tokens: sum((e) => e.tokens), effort: sum((e) => e.effort), fam: FAMILIES.map((_, f) => sum((e) => e.fam[f])), named: sum((e) => e.named * e.signed), quiet: all.filter((e) => e.usd <= 0).length, marked: sum((e) => e.marked), likely: sum((e) => e.likely?.commits ?? 0) },
     model: { commit: model.commit, squash: model.squash, merge: model.merge, points: (model as any).points, records: (model as any).records, sources: (model as any).sources, mix: model.mix, size: model.size, catch: (model as any).catch },
+    unmarked: LIKELY.meta,
     updated: all.reduce((a, e) => (e.scannedAt > a ? e.scannedAt : a), ""),
   };
   return (await Bun.file(pub + "index.html").text()).replaceAll("__SITE__", SITE).replace("__DATA__", () => JSON.stringify({ ...data, site: SITE }).replace(/</g, "\\u003c"));
@@ -81,7 +82,7 @@ const server = Bun.serve({
       if (c[1] === "card" && c[4] === "png") {
         if (!e) return new Response("Not scanned yet", { status: 404 });
         const host = originOf(req, url).replace(/^https?:\/\//, ""), key = `${e.repo}|${host}`;
-        const img = cards.get(key) ?? remember(cards, key, png(cardSvg({ repo: e.repo, usd: e.usd, rank: e.rank, of: getRanked().length, fam: e.fam, signed: e.signed, host })));
+        const img = cards.get(key) ?? remember(cards, key, png(cardSvg({ repo: e.repo, usd: e.usd, rank: e.rank, of: getRanked().length, fam: e.fam, host })));
         return new Response(img as any, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" } });
       }
     }

@@ -11,7 +11,7 @@ const FACE = { wide: `font-family="Anybody ExtraExpanded" font-weight="800"`, me
 
 // The day theme's paper and inks, the same as the site's.
 const PAPER = "#e6ece7", INK = "#0f1d17", SOFT = "#3f5449", HAIR = "#b8c7bd", RULE = "#7e9487", SERIAL = "#b92824";
-const INKS = ["#613da1", "#b0307f", "#a069cc", "#7a62a8", "#0b5a70", "#17804e", "#5f8f1c", "#0a7d8c", "#6b4200", "#b8670a", "#988300", "#83683a", "#c4492a", "#6b706d"];
+const INKS = ["#613da1", "#b0307f", "#a069cc", "#7a62a8", "#0b5a70", "#17804e", "#5f8f1c", "#0a7d8c", "#6b4200", "#b8670a", "#988300", "#83683a", "#c4492a", "#6b706d", "#7f9b8a"];
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const width = (font: keyof typeof FONTS, text: string, size: number, spacing = 0) => metric[font].getAdvanceWidth(text, size) + spacing * Math.max(0, text.length - 1);
@@ -34,13 +34,14 @@ export function makers(fam: number[]) {
 
 // An engraved rosette: rings of waves running against each other, each strand in the ink of the money it stands for.
 const SEAL_GREY = "#3f6f5a";
-const MAKER_INK: Record<string, string> = { Anthropic: "#613da1", OpenAI: "#0a7d8c", Google: "#b8670a", "Other makers": "#c4492a", "Maker unknown": "#6b706d" };
+const MAKER_INK: Record<string, string> = { Anthropic: "#613da1", OpenAI: "#0a7d8c", Google: "#b8670a", "Other makers": "#c4492a", "Maker unknown": "#6b706d", "No mark": "#7f9b8a" };
 function medallion(cx: number, cy: number, fam: number[], k = 0.92, zero = false) {
+  if (fam.slice(0, -1).some((x) => x > 0)) fam = fam.slice(0, -1); // the seal shows the makers we know; the bar shows the rest
   const total = fam.reduce((a, b) => a + b, 0), strands: string[] = [];
   const inkFor: string[] = [];
   const order = fam.map((x, i) => [x, i]).filter(([x]) => x > 0).sort((a, b) => b[0] - a[0]);
   const N = 18;
-  const sealInk = (i: number) => (i === INKS.length - 1 ? SEAL_GREY : INKS[i]);
+  const sealInk = (i: number) => (i >= INKS.length - 2 ? SEAL_GREY : INKS[i]);
   for (const [x, i] of order) for (let n = Math.max(1, Math.round((x / (total || 1)) * N)); n > 0 && inkFor.length < N; n--) inkFor.push(sealInk(i));
   if (zero || !inkFor.length) inkFor.push("#0a7d8c", "#17804e");
   while (inkFor.length < N) inkFor.push(inkFor[inkFor.length % Math.max(1, inkFor.length)]);
@@ -71,7 +72,7 @@ function border(x: number, y: number, w: number) {
   return out.join("");
 }
 
-export type CardInput = { repo: string; usd: number; rank: number; of: number; fam: number[]; signed: number; host: string };
+export type CardInput = { repo: string; usd: number; rank: number; of: number; fam: number[]; host: string };
 // A name too wide for one line breaks after a hyphen, underscore or dot, onto two lines at no less than 28px, then ends in "...".
 function nameLines(name: string, room: number): { lines: string[]; size: number } {
   const one = fit("bold", name, 60, room);
@@ -103,10 +104,10 @@ function barAndKey(fam: number[], x0: number, room: number) {
 }
 export function cardSvg(c: CardInput) {
   const [own, name] = c.repo.split("/"), W = 1200, H = 630, L = 72, ROOM = 600;
-  const zero = !c.signed || c.usd <= 0, amount = money(c.usd);
+  const zero = c.usd <= 0, amount = money(c.usd);
   const ownSize = Math.min(28, fit("med", own + "/", 28, ROOM)), nm = nameLines(name, ROOM);
   const amtSize = fit("wide", amount, 140, ROOM - 20), amtY = 384;
-  const full = `${c.host}/${c.repo}`, url = width("med", full, 20) <= 700 && (zero || width("med", full, 20) <= 1136 - 72 - width("med", "Estimated minimum at list prices", 20) - 40) ? full : c.host;
+  const full = `${c.host}/${c.repo}`, url = width("med", full, 20) <= 700 && (zero || width("med", full, 20) <= 1136 - 72 - width("med", "Estimated at list prices", 20) - 40) ? full : c.host;
   const serial = String(c.rank).padStart(4, "0"), CX = 926, CY = 322;
   const nameAt = (i: number) => 180 + (nm.lines.length > 1 ? 8 : 0) + nm.size * 1.08 + i * nm.size * 1.15;
   const dz = zero ? 24 : 0; // the $0 card has room to spare: sit its amount and lines lower
@@ -128,7 +129,7 @@ ${text("wide", amount, L - 6, amtY + dz, amtSize, INK)}
 ${zero
     ? text("bold", "Handwritten, as far as the commits say.", L, 432 + dz, 30, INK) + text("med", "No agent signed a commit since January 2025", L, 470 + dz, 22, SOFT)
     : text("med", "in AI coding tokens since January 2025", L, 424, 27, SOFT) + barAndKey(c.fam, L, ROOM)}
-${zero ? "" : text("med", "Estimated minimum at list prices", L, 552, 20, SOFT)}
+${zero ? "" : text("med", "Estimated at list prices", L, 552, 20, SOFT)}
 ${text("med", url, W - 64, 552, 20, SOFT, { anchor: "end" })}
 </svg>`;
 }
