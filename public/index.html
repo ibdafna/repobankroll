@@ -4,63 +4,72 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__SITE__: what your favorite repos cost in AI tokens</title>
-<meta name="description" content="The most starred repos on GitHub, ranked by the AI tokens spent writing them. Scan any public repo.">
 <meta name="color-scheme" content="light dark">
 <!--META-->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/hanken.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<script>try{const t=localStorage.getItem("light");if(t)document.documentElement.dataset.light=t}catch{}</script>
+<script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
 </head>
 <body>
 <a class="skip" href="#ranking">Skip to the ranking</a>
-<header class="top">
-  <a class="name" href="/">__SITE__</a>
-  <nav>
-    <a href="#method">Method</a>
-    <button type="button" id="uv" aria-pressed="false">Ultraviolet</button>
-  </nav>
-</header>
+<div id="wall">
+  <header class="top">
+    <a class="name" href="/">__SITE__</a>
+    <p class="tag">What your favorite repos cost in AI tokens</p>
+    <nav><a href="#ranking">Ranking</a><a href="#method">How it works</a><button type="button" id="theme"></button></nav>
+  </header>
+  <section class="hero" aria-label="The pile">
+    <div class="words">
+      <h1 aria-live="polite"><span class="who" id="who"></span> <span class="tall" id="tall"></span> <span class="cmp" id="cmp"></span></h1>
+      <p class="say" id="say"></p>
+      <form id="find" role="search">
+        <label for="q">Paste any public GitHub repo</label>
+        <div class="field"><input id="q" name="q" type="text" list="repos" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/repo or a link"><button type="submit" id="go">Stack it</button></div>
+        <datalist id="repos"></datalist>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+      <p class="acts" id="acts" hidden><a class="btn" href="#bill">Post this pile</a><button type="button" class="btn" id="all">Back to all repos</button></p>
+      <p class="fine" id="fine"></p>
+    </div>
+    <div class="art" id="art"></div>
+  </section>
+</div>
 
 <main>
-  <div class="note">
-    <div class="left">
-      <section class="hero">
-        <h1>Stars are free. Tokens are not.</h1>
-        <p id="lede"></p>
-        <form id="find" role="search">
-          <label for="q">Find a repo, or paste any public one to scan it</label>
-          <div class="field"><input id="q" name="q" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/repo or a GitHub link"><button type="button" id="clear" hidden>Clear</button><button type="submit" id="go">Scan</button></div>
-          <p id="status" role="status" aria-live="polite"></p>
-        </form>
-        <div id="result" hidden></div>
-      </section>
-
-      <section id="ranking" aria-labelledby="rank-h">
-        <div class="bar">
-          <h2 id="rank-h">The ranking</h2>
-          <fieldset id="sort"><legend>Rank by</legend>
-            <label><input type="radio" name="sort" value="cost" checked><span>Cost</span></label>
-            <label><input type="radio" name="sort" value="stars"><span>Stars</span></label>
-            <label><input type="radio" name="sort" value="share"><span>Agent share</span></label>
-          </fieldset>
-        </div>
-        <ul id="key" aria-label="Spend by model maker, all repos together"></ul>
-        <div class="cols" aria-hidden="true"><span></span><span>Repo</span><span>Spend by model</span><span class="r">Cost</span><span class="r">Tokens</span><span class="r">Agent commits</span><span class="r">Rank by stars</span></div>
-        <ol id="rows"></ol>
-        <button type="button" id="more">Show 50 more</button>
-      </section>
+  <section id="bill" aria-labelledby="bill-h">
+    <h2 id="bill-h"></h2>
+    <div class="till">
+      <div class="printer"><div class="slot"></div><div class="feed" id="feed"></div></div>
+      <div id="share"></div>
     </div>
+    <div id="more-d"></div>
+  </section>
 
-    <aside class="plate" aria-live="off">
-      <canvas id="rosette" role="img" aria-label="Monthly spend drawn as an engraved rosette"></canvas>
-      <div class="value"><span id="v-name"></span><strong id="v-usd"></strong><span id="v-tok"></span></div>
-    </aside>
-  </div>
+  <section id="skyline" aria-labelledby="sky-h">
+    <div class="sky"><h2 id="sky-h">The skyline</h2><p id="sky-p"></p></div>
+    <div id="sky-art"></div>
+  </section>
+
+  <section id="ranking" aria-labelledby="rank-h">
+    <div class="bar">
+      <h2 id="rank-h">The ranking</h2>
+      <label class="filter" for="f">Filter<input id="f" type="search" autocomplete="off" spellcheck="false"></label>
+      <fieldset id="sort"><legend>Rank by</legend>
+        <label><input type="radio" name="sort" value="cost" checked><span>Cost</span></label>
+        <label><input type="radio" name="sort" value="stars"><span>Stars</span></label>
+        <label><input type="radio" name="sort" value="share"><span>Agent share</span></label>
+      </fieldset>
+    </div>
+    <div class="cols" aria-hidden="true"><span></span><span>Repo</span><span></span><span class="r">Height in $1 bills</span><span class="r">Cost</span><span class="r">Agent commits</span><span class="r">Rank by stars</span></div>
+    <ol id="rows"></ol>
+    <p id="none" hidden>No repo here matches. Paste it at the top of the page to add it.</p>
+    <button type="button" class="btn" id="more">Show 50 more</button>
+  </section>
 
   <section id="method" aria-labelledby="method-h">
     <h2 id="method-h">How it is estimated</h2>
+    <p class="lede" id="lede"></p>
     <div class="steps" id="steps"></div>
     <div class="cal">
       <div class="try">
@@ -76,14 +85,11 @@
         <figcaption id="cal-cap"></figcaption>
       </figure>
     </div>
-  </section>
-
-  <section id="limits" aria-labelledby="limits-h">
     <h2 id="limits-h">What this does not count</h2>
     <dl id="limits-l"></dl>
+    <p id="foot"></p>
   </section>
 </main>
-<footer><p id="foot"></p></footer>
 <script id="data" type="application/json">__DATA__</script>
 <script src="/app.js" type="module"></script>
 </body>

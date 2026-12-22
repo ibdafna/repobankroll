@@ -47,8 +47,7 @@ async function sample(dir: string, counted: Set<string>, per: number) {
     if (author === undefined || edge.has(sha) || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) continue;
     pick.push({ sha, date, body });
   }
-  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // the same repo gets the same sample
-  for (let k = pick.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [pick[k], pick[j]] = [pick[j], pick[k]]; }
+  pick.sort((a, b) => (a.sha < b.sha ? -1 : 1)); // a commit's id is random, so the first ones are a fair sample, and the next scan of this repo picks nearly the same
   const chosen = pick.slice(0, per), got: Sampled[] = []; if (!chosen.length) return { of: 0, got };
   const raw = await git(dir, ["log", "--no-mailmap", "--no-walk=unsorted", "--stdin", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H"], chosen.map((x) => x.sha).join("\n") + "\n");
   if (raw.code) throw new Error("the sample could not be listed");
@@ -87,7 +86,7 @@ export function likelyShare(ps: number[], rows: { lines: number; date?: string }
   return { share, ofCost, shareLow: at(0, 0.1), low: at(1, 0.1), high: at(1, 0.9) };
 }
 // null: nothing likely was found, or too little to say.
-export async function findLikely(dir: string, raw: RawScan, per = 100): Promise<Likely | null | undefined> {
+export async function findLikely(dir: string, raw: RawScan, per = 150): Promise<Likely | null | undefined> {
   const k = await classifier(); if (!k) return undefined;
   const { of, got } = await sample(dir, new Set(raw.commits.map((c) => c.sha)), per); if (!got.length || of < 1) return null;
   const size = sizeFactor(raw), ps = await Promise.all(got.map(score)), tok = got.map((r) => { const m = r.squash ? model.squash : model.commit; return Math.exp(m.a + m.b * Math.log(Math.min(8000, Math.max(1, r.lines)))) * size; });

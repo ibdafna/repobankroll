@@ -1,7 +1,8 @@
 import { scan } from "./scan";
 import { addScan, getEntry, getRanked, row, TOP_COUNT } from "./store";
 import { FAMILIES, model, LIKELY } from "./estimate";
-import { SITE, cardSvg, homeSvg, badgeSvg, png, money } from "./card";
+import { SITE, HEADLINES, cardSvg, frontSvg, homeSvg, badgeSvg, png } from "./card";
+import { short, long, height, compare, num } from "../public/stack.js";
 import { findLikely } from "./unmarked";
 import { gzipSync } from "bun";
 
@@ -55,21 +56,26 @@ const shells = new Map<string, Uint8Array>(), cards = new Map<string, Uint8Array
 const remember = <T>(m: Map<string, T>, k: string, v: T) => { if (m.size > 400) m.delete(m.keys().next().value!); m.set(k, v); return v; };
 const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 // What a social site shows when someone posts a link: title, line and picture, for the home page or one repo.
-function meta(origin: string, repo?: string) {
-  const all = getRanked(), e = repo ? getEntry(repo) : undefined, url = origin + (e ? "/" + e.repo : repo ? "/" + repo : "/");
-  const title = e ? (e.usd > 0 ? `${e.repo}: about ${money(e.usd)} in AI coding tokens` : `${e.repo}: no AI agent's mark since 2025`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: GitHub's most starred repos, ranked by what they cost in AI tokens`;
+// `front` is the headline to show when someone posts the front page instead of the pile of bills. It has its own address, so sites keep the two apart.
+function meta(origin: string, repo?: string, front?: number) {
+  const all = getRanked(), e = repo ? getEntry(repo) : undefined, url = origin + (e ? "/" + e.repo : repo ? "/" + repo : "/") + (e && front ? `?front=${front}` : "");
+  const title = e ? (e.usd > 0 ? `${e.repo}: an estimated ${short(e.usd)} in AI tokens` : `${e.repo}: $0 in AI tokens`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: what your favorite repos cost in AI tokens`;
+  const pile = (usd: number) => `Stacked in $1 bills, that's ${height(usd)}${usd >= 15 ? " high" : ""}. ${compare(usd)}.`;
   const line = e
-    ? e.usd > 0 ? `Number ${e.rank.toLocaleString("en-US")} of ${all.length.toLocaleString("en-US")} repos by the AI coding tokens spent writing it since January 2025. What did yours cost?` : `No commit since January 2025 carries an agent's mark. What did yours cost?`
-    : `Stars are free. Tokens are not. Paste any public GitHub repo to see what AI agents cost to write it.`;
-  const img = origin + (e ? `/card/${e.repo}.png?v=${Math.round(e.usd)}` : "/card.png");
-  return [`<meta property="og:type" content="website">`, `<meta property="og:site_name" content="${attr(SITE)}">`, `<meta property="og:url" content="${attr(url)}">`, `<meta property="og:title" content="${attr(title)}">`, `<meta property="og:description" content="${attr(line)}">`, `<meta property="og:image" content="${attr(img)}">`, `<meta property="og:image:width" content="1200">`, `<meta property="og:image:height" content="630">`, `<meta property="og:image:alt" content="${attr(title)}">`, `<meta name="twitter:card" content="summary_large_image">`, `<meta name="twitter:title" content="${attr(title)}">`, `<meta name="twitter:description" content="${attr(line)}">`, `<meta name="twitter:image" content="${attr(img)}">`, `<link rel="canonical" href="${attr(url)}">`].join("\n");
+    ? e.usd > 0 ? `${pile(e.usd)} Number ${num(e.rank)} of ${num(all.length)} repos. What did yours cost?` : `No commit since January 2025 looks like an AI agent's work. What did yours cost?`
+    : `Paste any public GitHub repo to see what its AI agents cost, stacked in $1 bills.`;
+  const img = origin + (e ? (front ? `/front/${e.repo}.png?h=${front}&v=${Math.round(e.usd)}` : `/card/${e.repo}.png?v=${Math.round(e.usd)}`) : "/card.png?v=" + Math.round(all.reduce((x, y) => x + y.usd, 0)));
+  const alt = e ? (front ? `A newspaper front page about ${e.repo}'s AI bill` : `${e.repo}'s AI bill as a pile of $1 bills: ${height(e.usd)}. ${compare(e.usd)}.`) : title;
+  const tags: [string, string][] = [["og:type", "website"], ["og:site_name", SITE], ["og:url", url], ["og:title", title], ["og:description", line], ["og:image", img], ["og:image:type", "image/png"], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", alt]];
+  const names: [string, string][] = [["description", line], ["twitter:card", "summary_large_image"], ["twitter:title", title], ["twitter:description", line], ["twitter:image", img], ["twitter:image:alt", alt]];
+  return [...tags.map(([k, v]) => `<meta property="${k}" content="${attr(v)}">`), ...names.map(([k, v]) => `<meta name="${k}" content="${attr(v)}">`), ...(e && front ? [] : [`<link rel="canonical" href="${attr(url)}">`])].join("\n");
 }
 // Behind Fly the request arrives as plain http, so the address people see comes from the proxy's header, or PUBLIC_URL.
 const originOf = (req: Request, url: URL) => process.env.PUBLIC_URL?.replace(/\/$/, "") ?? `${req.headers.get("x-forwarded-proto") ?? url.protocol.slice(0, -1)}://${req.headers.get("host") ?? url.host}`;
-async function shell(origin: string, repo?: string) {
+async function shell(origin: string, repo?: string, front?: number) {
   html ??= await renderHtml();
-  const key = origin + "|" + (repo?.toLowerCase() ?? "");
-  return shells.get(key) ?? remember(shells, key, gzipSync(html.replace("<!--META-->", () => meta(origin, repo))));
+  const key = `${origin}|${repo?.toLowerCase() ?? ""}|${front ?? ""}`;
+  return shells.get(key) ?? remember(shells, key, gzipSync(html.replace("<!--META-->", () => meta(origin, repo, front))));
 }
 async function renderHtml() {
   const all = getRanked(), sum = (f: (e: (typeof all)[0]) => number) => all.reduce((a, e) => a + f(e), 0);
@@ -80,8 +86,9 @@ async function renderHtml() {
     unmarked: LIKELY.meta,
     updated: all.reduce((a, e) => (e.scannedAt > a ? e.scannedAt : a), ""),
   };
-  return (await Bun.file(pub + "index.html").text()).replaceAll("__SITE__", SITE).replace("__DATA__", () => JSON.stringify({ ...data, site: SITE }).replace(/</g, "\\u003c"));
+  return (await Bun.file(pub + "index.html").text()).replaceAll("__SITE__", SITE).replace("__DATA__", () => JSON.stringify({ ...data, site: SITE, headlines: HEADLINES }).replace(/</g, "\\u003c"));
 }
+const headlineOf = (v: string | null) => (v && +v >= 1 && +v <= HEADLINES ? Math.floor(+v) : undefined); // headlines count from 1 in an address
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "Cache-Control": "no-store" } });
 
 const server = Bun.serve({
@@ -90,24 +97,22 @@ const server = Bun.serve({
     const url = new URL(req.url), path = url.pathname;
     const HTML = { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin" };
     if (path === "/") return new Response((await shell(originOf(req, url))) as any, { headers: HTML });
-    // The share card social sites show, and the README badge. Both follow the latest scan.
+    // The images social sites show, and the README badge. All follow the latest scan.
+    const PNG = { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" }, host = originOf(req, url).replace(/^https?:\/\//, "");
     if (path === "/card.png") {
-      const all = getRanked(), fam = FAMILIES.map((_, f) => all.reduce((a, e) => a + e.fam[f], 0)), host = originOf(req, url).replace(/^https?:\/\//, "");
-      const img = cards.get("|home|" + host) ?? remember(cards, "|home|" + host, png(homeSvg({ total: all.reduce((a, e) => a + e.usd, 0), repos: all.length, top: all.slice(0, 3).map((e) => ({ repo: e.repo, usd: e.usd })), fam, host })));
-      return new Response(img as any, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" } });
+      const all = getRanked(), key = "|home|" + host;
+      return new Response((cards.get(key) ?? remember(cards, key, png(homeSvg({ total: all.reduce((a, e) => a + e.usd, 0), repos: all.length, host })))) as any, { headers: PNG });
     }
-    const c = path.match(/^\/(card|badge)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})\.(png|svg)$/);
-    if (c && c[3] !== "." && c[3] !== "..") {
+    const c = path.match(/^\/(card|front|badge)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})\.(png|svg)$/);
+    if (c && c[3] !== "." && c[3] !== ".." && (c[1] === "badge") === (c[4] === "svg")) {
       const e = getEntry(`${c[2]}/${c[3]}`);
-      if (c[1] === "badge" && c[4] === "svg") return new Response(badgeSvg(e ? e.usd : null), { headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600, s-maxage=3600" } });
-      if (c[1] === "card" && c[4] === "png") {
-        if (!e) return new Response("Not scanned yet", { status: 404 });
-        const host = originOf(req, url).replace(/^https?:\/\//, ""), key = `${e.repo}|${host}`;
-        const img = cards.get(key) ?? remember(cards, key, png(cardSvg({ repo: e.repo, usd: e.usd, rank: e.rank, of: getRanked().length, fam: e.fam, host })));
-        return new Response(img as any, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" } });
-      }
+      if (c[1] === "badge") return new Response(badgeSvg(e ? e.usd : null), { headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600, s-maxage=3600" } });
+      if (!e) return new Response("Not scanned yet", { status: 404 });
+      const h = c[1] === "front" ? headlineOf(url.searchParams.get("h")) ?? 1 : 0, key = `${e.repo}|${h}|${host}`;
+      const card = { repo: e.repo, usd: e.usd, rank: e.rank, of: getRanked().length, host, months: e.months.map((m) => m.reduce((a, b) => a + b, 0)) };
+      return new Response((cards.get(key) ?? remember(cards, key, png(h ? frontSvg(card, h - 1) : cardSvg(card)))) as any, { headers: PNG });
     }
-    if (/^\/(app\.js|style\.css|favicon\.svg|fonts\/[\w-]+\.woff2)$/.test(path)) { const f = Bun.file(pub + path.slice(1)); if (await f.exists()) return new Response(f, { headers: { "Cache-Control": path.startsWith("/fonts") ? "public, max-age=31536000, immutable" : "no-cache" } }); }
+    if (/^\/(app\.js|stack\.js|style\.css|favicon\.svg|fonts\/[\w-]+\.woff2)$/.test(path)) { const f = Bun.file(pub + path.slice(1)); if (await f.exists()) return new Response(f, { headers: { "Cache-Control": path.startsWith("/fonts") ? "public, max-age=31536000, immutable" : "no-cache" } }); }
     const m = path.match(/^\/api\/(repo|scan)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})$/);
     if (m && m[3] !== "." && m[3] !== "..") {
       const repo = `${m[2]}/${m[3]}`, key = repo.toLowerCase();
@@ -128,7 +133,7 @@ const server = Bun.serve({
     }
     // A repo's own address, such as /openclaw/openclaw: the page opens on that repo, and posting the link shows its card.
     const p = path.match(/^\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})\/?$/);
-    if (p && !["api", "card", "badge", "fonts"].includes(p[1]) && p[2] !== "." && p[2] !== ".." && req.method === "GET") return new Response((await shell(originOf(req, url), `${p[1]}/${p[2]}`)) as any, { headers: HTML });
+    if (p && !["api", "card", "front", "badge", "fonts"].includes(p[1]) && p[2] !== "." && p[2] !== ".." && req.method === "GET") return new Response((await shell(originOf(req, url), `${p[1]}/${p[2]}`, headlineOf(url.searchParams.get("front")))) as any, { headers: HTML });
     return new Response("Not found", { status: 404 });
   },
 });
