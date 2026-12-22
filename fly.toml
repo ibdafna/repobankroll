@@ -1,5 +1,5 @@
-# Costbasis on Fly. One Machine with a volume: the volume holds scans and the copies a scan makes.
-app = "costbasis"
+# Repo Bankroll on Fly. One Machine with a volume: the volume holds scans and the copies a scan makes.
+app = "repobankroll"
 primary_region = "iad"
 
 [build]
@@ -7,11 +7,11 @@ primary_region = "iad"
 [env]
   PORT = "8080"
   TRUST_PROXY = "fly"
-  DATA_DIR = "/data/costbasis"
+  DATA_DIR = "/data/repobankroll"
   WORK_DIR = "/data/work"
 
 [[mounts]]
-  source = "costbasis_data"
+  source = "repobankroll_data"
   destination = "/data"
   initial_size = "20gb"
 

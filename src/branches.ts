@@ -9,7 +9,7 @@ let next = 0;
 async function ask(q: string, page: number): Promise<{ total_count: number; items: { number: number; repository_url: string; created_at: string }[] }> {
   for (let tries = 0; ; tries++) {
     const wait = next - Date.now(); next = Math.max(Date.now(), next) + GAP; if (wait > 0) await Bun.sleep(wait);
-    const r = await fetch(`${API}?per_page=100&sort=created&order=asc&page=${page}&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": "costbasis", Accept: "application/vnd.github+json", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
+    const r = await fetch(`${API}?per_page=100&sort=created&order=asc&page=${page}&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": "repobankroll", Accept: "application/vnd.github+json", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
     const d: any = r?.ok ? await r.json().catch(() => null) : null;
     if (process.env.TRACE) console.log(new Date().toISOString().slice(11, 19), r?.status, d?.total_count, d?.incomplete_results, d?.items?.length, q.slice(-60), page);
     if (d && !d.incomplete_results) return d;

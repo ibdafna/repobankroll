@@ -30,7 +30,7 @@ export const getEntry = (repo: string) => entries.get(repo.toLowerCase());
 export async function addScan(raw: RawScan) {
   const key = raw.repo.toLowerCase();
   if (!starred.has(key)) {
-    const r = await fetch(`https://api.github.com/repos/${raw.repo}`, { headers: { "User-Agent": "costbasis", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
+    const r = await fetch(`https://api.github.com/repos/${raw.repo}`, { headers: { "User-Agent": "repobankroll", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
     const d: any = r?.ok ? await r.json() : null;
     added[key] = { stars: d?.stargazers_count ?? 0, lang: d?.language ?? null, about: d?.description ?? null };
     await Bun.write(metaFile, JSON.stringify(added));

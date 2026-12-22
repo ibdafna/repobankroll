@@ -7,6 +7,6 @@ COPY assets assets
 COPY src src
 COPY public public
 COPY data data
-ENV PORT=8080 TRUST_PROXY=fly DATA_DIR=/data/costbasis WORK_DIR=/data/work
+ENV PORT=8080 TRUST_PROXY=fly DATA_DIR=/data/repobankroll WORK_DIR=/data/work
 EXPOSE 8080
 CMD ["./start.sh"]

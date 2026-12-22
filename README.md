@@ -1,4 +1,4 @@
-# Costbasis
+# Repo Bankroll
 
 One page that ranks GitHub repos by the AI tokens spent writing them, and what those tokens would cost at list price. It covers the 1,000 most starred repos and any public repo a visitor scans.
 
@@ -16,7 +16,7 @@ There are no dependencies to install: Bun and git are enough. Settings are envir
 | `WORK_DIR` | Where repos are copied during a scan. `/tmp` by default. Large repos need several GB |
 | `GITHUB_TOKEN` | Reads star counts and pull request branch names past GitHub's anonymous limit (10 searches a minute, shared by everyone on the same address). Needed in production |
 | `TRUST_PROXY` | `fly` on Fly, `cloudflare` behind Cloudflare: which proxy header names the visitor, so the limit of 10 scans an hour applies per visitor. Only the named proxy's header is trusted |
-| `SITE_NAME` | The name on the page, the share cards and the posts. `Costbasis` until a name is chosen |
+| `SITE_NAME` | The name on the page, the share cards and the posts. `Repo Bankroll` by default |
 | `PUBLIC_URL` | The site's public address, such as `https://example.com`, for share links and card images. Without it, the address comes from the request and the proxy's `X-Forwarded-Proto` |
 
 ## Sharing

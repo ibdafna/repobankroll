@@ -252,7 +252,7 @@ function lines(d) {
     `${d.repo} has run up about ${usd(d.usd)} in AI coding tokens since January 2025. That's ${rk} on ${site}. What did yours cost?`,
     `Stars are free. Tokens are not. ${d.repo}: ${usd(d.usd)} in AI coding tokens since 2025, ${rk} on ${site}.`,
     `The AI agents' bill for ${d.repo}: about ${usd(d.usd)} since January 2025, and that's only the commits they signed.`,
-    `${usd(d.usd)} of tokens went into ${d.repo} since 2025. ${rk}. Check yours:`,
+    `${d.repo}'s repo bankroll since 2025: ${usd(d.usd)} in AI coding tokens, ${rk}. What's yours?`,
   ];
 }
 function share(d) {

@@ -3,7 +3,7 @@ import { Resvg } from "@resvg/resvg-js";
 import opentype from "opentype.js";
 import { FAMILIES } from "./estimate";
 
-export const SITE = process.env.SITE_NAME ?? "Costbasis";
+export const SITE = process.env.SITE_NAME ?? "Repo Bankroll";
 const A = new URL("../assets/", import.meta.url).pathname;
 const FONTS = { wide: `${A}anybody-wide-800.ttf`, med: `${A}hanken-500.ttf`, bold: `${A}hanken-700.ttf` };
 const metric = Object.fromEntries(Object.entries(FONTS).map(([k, f]) => [k, opentype.loadSync(f)])) as Record<keyof typeof FONTS, opentype.Font>;

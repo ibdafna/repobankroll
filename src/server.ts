@@ -36,7 +36,7 @@ const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").rep
 // What a social site shows when someone posts a link: title, line and picture, for the home page or one repo.
 function meta(origin: string, repo?: string) {
   const all = getRanked(), e = repo ? getEntry(repo) : undefined, url = origin + (e ? "/" + e.repo : repo ? "/" + repo : "/");
-  const title = e ? (e.signed ? `${e.repo}: about ${money(e.usd)} in AI coding tokens` : `${e.repo}: no AI agent's mark since 2025`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: GitHub's most starred repos, ranked by AI tokens`;
+  const title = e ? (e.signed ? `${e.repo}: about ${money(e.usd)} in AI coding tokens` : `${e.repo}: no AI agent's mark since 2025`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: GitHub's most starred repos, ranked by what they cost in AI tokens`;
   const line = e
     ? e.signed ? `Number ${e.rank.toLocaleString("en-US")} of ${all.length.toLocaleString("en-US")} repos by the AI coding tokens spent writing it since January 2025. What did yours cost?` : `No commit since January 2025 carries an agent's mark. What did yours cost?`
     : `Stars are free. Tokens are not. Paste any public GitHub repo to see what AI agents cost to write it.`;
@@ -110,4 +110,4 @@ const server = Bun.serve({
     return new Response("Not found", { status: 404 });
   },
 });
-console.log(`Costbasis on http://localhost:${server.port}, ${getRanked().length} repos`);
+console.log(`${SITE} on http://localhost:${server.port}, ${getRanked().length} repos`);

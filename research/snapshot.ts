@@ -18,7 +18,7 @@ if (/\d(s|d|l)?vh\b/.test(css)) throw new Error("the snapshot can't be sized to 
 const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
 const html = swap(page.replace(/<link rel="(preload|icon|canonical)"[^>]*>\n?/g, "").replace(/<meta (?:property="og:|name="twitter:)[^>]*>\n?/g, "").replace(/<script>try\{.*<\/script>\n/, ""), [
   [`<link rel="stylesheet" href="/style.css">`, `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,400..900&family=Hanken+Grotesk:wght@400..700&display=swap">\n<style>${css}</style>`],
-  [`<a class="name" href="/">Costbasis</a>`, `<span class="name">Costbasis</span>`],
+  [`<a class="name" href="/">Repo Bankroll</a>`, `<span class="name">Repo Bankroll</span>`],
   [`Find a repo, or paste any public one to scan it`, `Find a repo in the top 1,000`],
   [`placeholder="owner/repo or a GitHub link"`, `placeholder="owner/repo"`],
   [` Scan any public repo.`, ``],
