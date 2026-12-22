@@ -13,6 +13,7 @@
 // and the start of the diff. Authors, dates and trailers are left out, because they would give the answer away.
 import { detect } from "../../src/detect";
 import { isGenerated, run } from "../../src/git";
+import { clean } from "./collect_clean";
 import { appendFileSync, existsSync, rmSync, readFileSync } from "node:fs";
 
 const [kind, reposFile, outFile, perArg] = process.argv.slice(2);
@@ -21,12 +22,6 @@ const repos: string[] = JSON.parse(readFileSync(reposFile, "utf8"));
 const done = new Set(existsSync(outFile) ? readFileSync(outFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).repo) : []);
 const WORK = process.env.WORK_DIR ?? "/data/workspace/cls/work";
 
-// Trailers (Co-authored-by, Signed-off-by, Entire-Checkpoint, Change-Id ...) and agent footers say who wrote it: drop them.
-export function clean(body: string) {
-  const lines = body.replace(/\r/g, "").split("\n");
-  while (lines.length && (/^\s*$/.test(lines.at(-1)!) || /^[A-Za-z][\w-]*:\s?\S/.test(lines.at(-1)!))) lines.pop();
-  return lines.filter((l) => !/generated with|co-?authored|entire-checkpoint|claude|codex|copilot|cursor|devin/i.test(l)).join("\n").trim();
-}
 const shuffle = <T>(a: T[], seed = 7) => { let s = seed; for (let i = a.length - 1; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 for (const repo of repos) {
