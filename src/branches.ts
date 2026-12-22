@@ -9,15 +9,19 @@ let next = 0;
 async function ask(q: string, page: number): Promise<{ total_count: number; items: { number: number; repository_url: string; created_at: string }[] }> {
   for (let tries = 0; ; tries++) {
     const wait = next - Date.now(); next = Math.max(Date.now(), next) + GAP; if (wait > 0) await Bun.sleep(wait);
-    const r = await fetch(`${API}?per_page=100&sort=created&order=asc&page=${page}&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": "repobankroll", Accept: "application/vnd.github+json", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
+    const r = await fetch(`${API}?per_page=100&sort=created&order=asc&advanced_search=true&page=${page}&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": "repobankroll", Accept: "application/vnd.github+json", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
     const d: any = r?.ok ? await r.json().catch(() => null) : null;
     if (process.env.TRACE) console.log(new Date().toISOString().slice(11, 19), r?.status, d?.total_count, d?.incomplete_results, d?.items?.length, q.slice(-60), page);
     if (d && !d.incomplete_results) return d;
+    if (r && [404, 422].includes(r.status)) throw new Error(`GitHub search refused: ${r.status} ${q.slice(0, 80)}`); // asking again won't help
     if (tries >= 12) throw new Error(`GitHub search failed: ${r?.status} ${q.slice(0, 80)}`);
     const h = (k: string) => +(r?.headers.get(k) ?? 0); // others may share this address and its allowance
     await Bun.sleep(h("retry-after") * 1000 || (h("x-ratelimit-remaining") === 0 && Math.max(2000, h("x-ratelimit-reset") * 1000 - Date.now() + 1500)) || 60_000);
   }
 }
+
+// One search instead of five: most repos have no such branch, and searches are the scarcest thing a scan uses.
+export const anyPulls = async (repo: string) => (await ask(`repo:${repo} is:pr is:merged (${PREFIXES.map((p) => `head:${p}`).join(" OR ")}) created:>=2024-10-01`, 1)).total_count > 0;
 
 // Search shows at most 1,000 results. Past that, start again from the day of the last one seen.
 export async function pullsWith(prefix: string, repos: string[], into: Pulls): Promise<number> {

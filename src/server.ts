@@ -4,19 +4,39 @@ import { FAMILIES, model, LIKELY } from "./estimate";
 import { SITE, cardSvg, homeSvg, badgeSvg, png, money } from "./card";
 import { gzipSync } from "bun";
 
-type Job = { repo: string; state: "waiting" | "copying" | "reading" | "pricing" | "done" | "failed"; commits?: number; error?: string };
-const jobs = new Map<string, Job>(), queue: Job[] = [];
-let running = 0;
+type Job = { repo: string; state: "waiting" | "copying" | "reading" | "pricing" | "done" | "failed"; commits?: number; error?: string; checking?: boolean }; // checking: there is a figure, and branch names may still raise it
+const jobs = new Map<string, Job>(), queue: Job[] = [], WORKERS = +(process.env.SCAN_WORKERS ?? 3), LATER = 25;
+let running = 0, checking = 0;
+const auth = process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {};
+// A repo that moved keeps answering at its old name, but search refuses it, and one repo must not be ranked twice.
+async function realName(repo: string): Promise<string | null> {
+  const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { "User-Agent": "repobankroll", ...auth }, signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (r?.status === 404) return null;
+  return r?.ok ? (((await r.json().catch(() => null)) as any)?.full_name ?? repo) : repo;
+}
 async function pump() {
-  while (running < 2 && queue.length) {
+  while (running < WORKERS && queue.length) {
     const job = queue.shift()!; running++;
+    let held = true; const free = () => { if (held) { held = false; running--; pump(); } };
+    const store = async (raw: NonNullable<Awaited<ReturnType<typeof scan>>>) => { await addScan(raw); html = null; shells.clear(); cards.clear(); };
     (async () => {
+      let shown = false;
       try {
-        const raw = await scan(job.repo, (state, commits) => { job.state = state; job.commits = commits; });
-        if (!raw) { job.state = "failed"; job.error = "GitHub has no public repo with that name."; return; }
-        await addScan(raw); html = null; shells.clear(); cards.clear(); job.state = "done";
-      } catch (e) { console.error(job.repo, e); job.state = "failed"; job.error = "The scan did not finish. Very large repos can run out of time. Try again later."; }
-      finally { running--; pump(); }
+        job.state = "copying";
+        const name = await realName(job.repo), gone = "GitHub has no public repo with that name.";
+        if (!name) { job.state = "failed"; job.error = gone; return; }
+        job.repo = name;
+        const e = getEntry(name); if (e && Date.now() - +new Date(e.scannedAt) < 86400_000) { job.state = "done"; return; }
+        let one: unknown;
+        const raw = await scan(name, (state, commits) => { if (!shown) { job.state = state; job.commits = commits; } }, undefined, async (r) => {
+          await store(r); one = r; shown = true; job.checking = checking < LATER; job.state = "done"; free();
+          if (job.checking) checking++;
+          return job.checking;
+        });
+        if (!raw) { job.state = "failed"; job.error = gone; return; }
+        if (raw !== one) await store(raw);
+      } catch (e) { console.error(job.repo, e); if (!shown) { job.state = "failed"; job.error = "The scan did not finish. Very large repos can run out of time. Try again later."; } }
+      finally { if (job.checking) checking--; job.checking = false; free(); }
     })();
   }
 }
@@ -97,7 +117,7 @@ const server = Bun.serve({
         const known = getEntry(repo);
         if (known && Date.now() - +new Date(known.scannedAt) < 86400_000) return json({ repo: known.repo, state: "done" });
         if (job && !["done", "failed"].includes(job.state)) return json(job);
-        if (queue.length >= 50) return json({ error: "Many scans are waiting. Try again in a few minutes." }, 503);
+        if (queue.length >= 200) return json({ error: "Many scans are waiting. Try again in a few minutes." }, 503);
         // Trust only the header the proxy in front sets: a visitor can send any header, and a forged one would dodge the limit.
         const ip = (PROXY_HEADER && req.headers.get(PROXY_HEADER)) || srv.requestIP(req)?.address || "";
         if (!allowed(ip)) return json({ error: "That is ten scans in an hour. Try again later." }, 429);

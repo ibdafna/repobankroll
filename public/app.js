@@ -183,12 +183,26 @@ $("#find").onsubmit = async (e) => {
       await new Promise((r) => setTimeout(r, 1200)); j = await fetch("/api/scan/" + repo).then((r) => r.json());
     }
     if (j.error) return say(j.error);
-    const d = await fetch("/api/repo/" + repo).then((r) => r.json());
+    const d = await fetch("/api/repo/" + (j.repo ?? repo)).then((r) => r.json());
+    if (j.checking) settle(repo, d);
     if (!d.usd) { filter = ""; render(); address(d.repo); say(`${d.repo}: no commit since January 2025 carries an agent's mark, so there is nothing to price. ${num(d.commits)} commits read.`); $("#clear").hidden = false; result.replaceChildren(share(d)); result.hidden = false; return; }
-    const r = { r: d.repo, n: d.rank, s: d.starRank, st: d.stars, u: d.usd, t: d.tokens / 1e6, c: d.commits, a: d.signed, f: d.fam, m: d.months, l: d.lang, d };
+    const r = toRow(d);
     rows.forEach((x) => { if (x.n >= r.n) x.n++; }); rows.push(r); land(r);
   } catch { say("The connection dropped. Press Scan to pick it up again."); } finally { $("#go").disabled = false; }
 };
+// The first figure is quick. Branch names take a few seconds more and can raise it, so bring in the new figure when they do.
+async function settle(asked, d) {
+  for (let i = 0; i < 100; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const j = await fetch("/api/scan/" + asked).then((r) => r.json()).catch(() => null); if (!j || j.checking) continue;
+    const n = await fetch("/api/repo/" + d.repo).then((r) => r.json()).catch(() => null); if (!n?.usd || Math.abs(n.usd - d.usd) < 0.01) return;
+    const i = rows.findIndex((r) => r.r === d.repo); if (i >= 0) { const was = rows[i].n; rows.splice(i, 1); rows.forEach((x) => { if (x.n > was) x.n--; }); nodes.delete(d.repo); if (open?.r === d.repo) open = null; }
+    const r = toRow(n); rows.forEach((x) => { if (x.n >= r.n) x.n++; }); rows.push(r); result.hidden = true;
+    if (filter.toLowerCase() === d.repo.toLowerCase() || !filter) { land(r); say(`Its pull requests show more agent work. ${n.repo} is now about ${usd(n.usd)}, number ${num(n.rank)} by cost.`); } else render();
+    return;
+  }
+}
+const toRow = (d) => ({ r: d.repo, n: d.rank, s: d.starRank, st: d.stars, u: d.usd, t: d.tokens / 1e6, c: d.commits, a: d.signed, f: d.fam, m: d.months, l: d.lang, d });
 function land(r) {
   address(r.r); filter = r.r; q.value = r.r; $("#clear").hidden = false; render(); say(`${r.r} is number ${num(r.n)} by cost: about ${usd(r.u)}, ${tok(r.t * 1e6)} tokens.`);
   if (open !== r) toggle(r, true); node(r).scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
