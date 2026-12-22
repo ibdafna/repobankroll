@@ -14,8 +14,8 @@ const jl = (f: string) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").f
 const file = `${out}/${shard}.jsonl`, popFile = `${out}/${shard}.pop.jsonl`, done = new Set(jl(popFile).map((r) => r.repo));
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const env = { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" };
-const git = async (dir: string, args: string[], stdin?: string) => { // never fetches a missing file one at a time
-  const p = Bun.spawn(["git", "-C", dir, "-c", "core.quotePath=false", ...args], { stdin: stdin ? new Blob([stdin]) : "ignore", stdout: "pipe", stderr: "ignore", env, timeout: 120_000 });
+const git = async (dir: string, args: string[], stdin?: string) => { // never fetches a missing file one at a time, nor needs .gitattributes (hence the empty tree)
+  const p = Bun.spawn(["git", "-C", dir, "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-c", "core.quotePath=false", ...args], { stdin: stdin ? new Blob([stdin]) : "ignore", stdout: "pipe", stderr: "ignore", env, timeout: 120_000 });
   const o = await new Response(p.stdout).text(); return { code: await p.exited, out: o };
 };
 for (const [i, name] of readdirSync(scans).filter((f) => f.endsWith(".json.gz")).sort().entries()) {
