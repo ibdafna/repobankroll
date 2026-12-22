@@ -32,11 +32,13 @@ for (const repo of repos) {
   const c = await run(["git", "clone", "-q", "--bare", "--single-branch", "--no-tags", "--filter=blob:none", `--shallow-since=${since}`, `https://github.com/${repo}.git`, dir], { timeout: 15 * 60_000 });
   if (c.code) { console.log(repo, "clone failed", c.err.slice(0, 120)); continue; }
   const log = await run(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", ...(positive || modern || policy || marked ? [] : ["--until=2022-12-31"]), "--format=%x01%H%x02%an <%ae>%x02%B", "HEAD"]);
+  const edge = new Set(existsSync(dir + "/shallow") ? readFileSync(dir + "/shallow", "utf8").split("\n") : []); // these would show the whole project as their change
   const pick: { sha: string; body: string }[] = [];
   const recs = log.out.split("\x01").slice(1), first = recs.map((r) => /Entire-Checkpoint:/.test(r)).lastIndexOf(true); // log is newest first
   for (const [i, rec] of recs.entries()) {
     if (modern && (first < 0 || i > first)) continue;
     const [sha, author, ...rest] = rec.split("\x02"), body = rest.join("");
+    if (edge.has(sha)) continue;
     if (/\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body)) continue;
     if (marked ? !detect(author, body) || /\[bot\]|copilot-swe|cursoragent|devin-ai|google-labs-jules/i.test(author)
       : positive ? !/Entire-Checkpoint:/.test(body) || detect(author, body) : detect(author, body) || /Entire-Checkpoint:/.test(body)) continue;

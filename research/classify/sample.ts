@@ -31,10 +31,12 @@ async function one(repo: string, scan: any) {
   const c = await run(["git", "clone", "-q", "--bare", "--single-branch", "--no-tags", "--filter=blob:none", "--shallow-since=2025-01-01", `https://github.com/${repo}.git`, dir], { timeout: 25 * 60_000 });
   if (c.code) { if (/no commits selected|shallow/i.test(c.err)) end({ eligible: 0, took: 0 }); else console.log(repo, "clone failed", c.err.slice(0, 160)); rmSync(dir, { recursive: true, force: true }); return; }
   const log = await run(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", "--since=2025-01-01", "--format=%x01%H%x02%cs%x02%an <%ae>%x02%B", "HEAD"], { timeout: 5 * 60_000 });
+  // The oldest commits kept have no parent here, so git would show the whole project as their change.
+  const edge = new Set(existsSync(dir + "/shallow") ? readFileSync(dir + "/shallow", "utf8").split("\n") : []);
   const pick: { sha: string; date: string; body: string }[] = [], months: Record<string, number> = {};
   for (const rec of log.out.split("\x01").slice(1)) {
     const [sha, date, author, ...rest] = rec.split("\x02"), body = rest.join("\x02");
-    if (author === undefined || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) continue;
+    if (author === undefined || edge.has(sha) || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) continue;
     pick.push({ sha, date, body }); months[date.slice(0, 7)] = (months[date.slice(0, 7)] ?? 0) + 1;
   }
   for (let k = pick.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [pick[k], pick[j]] = [pick[j], pick[k]]; }
