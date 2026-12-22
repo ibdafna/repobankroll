@@ -37,7 +37,8 @@ for (const [i, name] of readdirSync(scans).filter((f) => f.endsWith(".json.gz"))
   for (let k = pick.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [pick[k], pick[j]] = [pick[j], pick[k]]; }
   const chosen = pick.slice(0, PER);
   if (!chosen.length) { end({ eligible: 0, took: 0 }); continue; }
-  const raw = await git(dir, ["log", "--no-walk=unsorted", "--stdin", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H"], chosen.map((x) => x.sha).join("\n") + "\n");
+  const raw = await git(dir, ["log", "--no-mailmap", "--no-walk=unsorted", "--stdin", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H"], chosen.map((x) => x.sha).join("\n") + "\n");
+  if (raw.code) { console.log(repo, "git log failed", raw.code); rmSync(dir, { recursive: true, force: true }); continue; }
   const blobs = new Set<string>(), paths = new Map<string, string[]>();
   for (const rec of raw.out.split("\x01").slice(1)) {
     const [sha, ...ls] = rec.split("\n"), ps: string[] = [], bs: string[] = [];
@@ -49,10 +50,10 @@ for (const [i, name] of readdirSync(scans).filter((f) => f.endsWith(".json.gz"))
   let took = 0, none = 0, big = 0, failed = 0; const lines: string[] = [];
   for (const x of chosen) {
     const ps = paths.get(x.sha) ?? []; if (!ps.length) { none++; continue; } if (ps.length > 400) { big++; continue; }
-    const spec = ps.map((p) => ":(literal)" + p), ns = await git(dir, ["show", "--no-renames", "--numstat", "--format=", x.sha, "--", ...spec]);
+    const spec = ps.map((p) => ":(literal)" + p), ns = await git(dir, ["show", "--no-mailmap", "--no-renames", "--numstat", "--format=", x.sha, "--", ...spec]);
     if (ns.code) { failed++; continue; }
     const files = ns.out.split("\n").filter(Boolean).map((l) => l.split("\t")).map(([a, d, p]) => [p, a === "-" ? 0 : +a, d === "-" ? 0 : +d]);
-    const patch = await git(dir, ["show", "--no-renames", "--format=", "--unified=1", x.sha, "--", ...spec.slice(0, 40)]);
+    const patch = await git(dir, ["show", "--no-mailmap", "--no-renames", "--format=", "--unified=1", x.sha, "--", ...spec.slice(0, 40)]);
     const diff = patch.out.split("\n").filter((l) => !/^(index |diff --git|--- |\+\+\+ )/.test(l)).slice(0, 160).map((l) => l.slice(0, 200)).join("\n");
     lines.push(JSON.stringify({ repo, sha: x.sha, date: x.date, message: clean(x.body).slice(0, 2000), files: files.slice(0, 40), nfiles: files.length, lines: files.reduce((a, f) => a + (f[1] as number) + (f[2] as number), 0), diff })); took++;
   }
