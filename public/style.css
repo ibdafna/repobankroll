@@ -92,7 +92,7 @@ footer { margin-top: clamp(4rem, 8vw, 7rem); padding-block: 1.5rem 2.5rem; color
 .btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 2.75rem; padding: .45rem .8rem; border: 1.5px solid var(--rule); background: none; color: inherit; font-weight: 600; text-decoration: none; line-height: 1.2; }
 .btn:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .btn.main { min-height: 3rem; background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 1.0625rem; } .btn.main:hover { background: var(--soft); border-color: var(--soft); }
-.nets { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: .5rem; }
+.nets { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; } .nets > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .keep { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .5rem; } .keep .wide { grid-column: 1 / -1; }
 .link { justify-self: start; background: none; border: 0; padding: .1rem 0; color: var(--soft); text-decoration: underline; text-underline-offset: .2em; }
 .badge { display: grid; gap: .75rem; justify-items: start; min-width: 0; } .badge h4 { font-size: .9375rem; font-weight: 650; }

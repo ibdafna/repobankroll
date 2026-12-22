@@ -34,6 +34,7 @@ export function makers(fam: number[]) {
 
 // An engraved rosette: rings of waves running against each other, each strand in the ink of the money it stands for.
 const SEAL_GREY = "#3f6f5a";
+const MAKER_INK: Record<string, string> = { Anthropic: "#613da1", OpenAI: "#0a7d8c", Google: "#b8670a", "Other makers": "#c4492a", "Maker unknown": "#6b706d" };
 function medallion(cx: number, cy: number, fam: number[], k = 0.92, zero = false) {
   const total = fam.reduce((a, b) => a + b, 0), strands: string[] = [];
   const inkFor: string[] = [];
@@ -88,12 +89,14 @@ function nameLines(name: string, room: number): { lines: string[]; size: number 
 function barAndKey(fam: number[], x0: number, room: number) {
   const ms = makers(fam), total = ms.reduce((a, m) => a + m.usd, 0) || 1, out: string[] = [];
   let x = x0;
-  for (const m of ms) for (const [i, f] of FAMILIES.entries()) if (f.maker === m.maker && fam[i] > 0) { const w = (fam[i] / total) * room; out.push(`<rect x="${x.toFixed(1)}" y="458" width="${Math.max(1, w).toFixed(1)}" height="16" fill="${INKS[i]}"/>`); x += w; }
+  // One flat colour per maker, the same in the bar and its key. Slivers under 2px are left out.
+  const shown = ms.filter((m) => (m.usd / total) * room >= 2), sum = shown.reduce((a, m) => a + m.usd, 0) || 1;
+  for (const m of shown) { const w = (m.usd / sum) * room; out.push(`<rect x="${x.toFixed(1)}" y="458" width="${w.toFixed(1)}" height="16" fill="${MAKER_INK[m.maker] ?? RULE}"/>`); x += w; }
   let kx = x0;
   for (const m of ms.slice(0, 3)) {
-    const i = FAMILIES.findIndex((f) => f.maker === m.maker), label = `${m.maker} ${Math.round(m.share * 100) || "<1"}%`;
+    const label = `${m.maker} ${Math.round(m.share * 100) || "<1"}%`;
     if (kx + 20 + width("med", label, 21) > x0 + room) break;
-    out.push(`<rect x="${kx}" y="${502 - 13}" width="14" height="14" fill="${INKS[i]}"/>` + text("med", label, kx + 20, 502, 21, SOFT));
+    out.push(`<rect x="${kx}" y="${502 - 13}" width="14" height="14" fill="${MAKER_INK[m.maker] ?? RULE}"/>` + text("med", label, kx + 20, 502, 21, SOFT));
     kx += 20 + width("med", label, 21) + 24;
   }
   return out.join("");
@@ -103,11 +106,12 @@ export function cardSvg(c: CardInput) {
   const zero = !c.signed || c.usd <= 0, amount = money(c.usd);
   const ownSize = Math.min(28, fit("med", own + "/", 28, ROOM)), nm = nameLines(name, ROOM);
   const amtSize = fit("wide", amount, 140, ROOM - 20), amtY = 384;
-  const full = `${c.host}/${c.repo}`, url = width("med", full, 20) <= 340 ? full : c.host;
+  const full = `${c.host}/${c.repo}`, url = width("med", full, 20) <= 700 && (zero || width("med", full, 20) <= 1136 - 72 - width("med", "Estimated minimum at list prices", 20) - 40) ? full : c.host;
   const serial = String(c.rank).padStart(4, "0"), CX = 926, CY = 322;
-  const nameAt = (i: number) => 180 + nm.size * 1.08 + i * nm.size * 1.15;
+  const nameAt = (i: number) => 180 + (nm.lines.length > 1 ? 8 : 0) + nm.size * 1.08 + i * nm.size * 1.15;
+  const dz = zero ? 24 : 0; // the $0 card has room to spare: sit its amount and lines lower
   const inner = zero
-    ? [text("wide", "HAND", CX, CY - 4, fit("wide", "WRITTEN", 40, 200), "#0a7d8c", { anchor: "middle" }), text("wide", "WRITTEN", CX, CY + 44, fit("wide", "WRITTEN", 40, 200), "#0a7d8c", { anchor: "middle" })]
+    ? [text("wide", "HAND", CX, CY - 7, Math.min(26, fit("wide", "WRITTEN", 40, 200)), "#0a7d8c", { anchor: "middle" }), text("wide", "WRITTEN", CX, CY + 25, Math.min(26, fit("wide", "WRITTEN", 40, 200)), "#0a7d8c", { anchor: "middle" })]
     : [text("med", "RANK", CX, CY - 56, 20, SOFT, { anchor: "middle", spacing: 3 }), text("wide", `#${num(c.rank)}`, CX, CY + 22, fit("wide", `#${num(c.rank)}`, 76, 190), SERIAL, { anchor: "middle" }), text("med", `of ${num(c.of)} repos`, CX, CY + 66, 22, SOFT, { anchor: "middle" })];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <rect width="${W}" height="${H}" fill="${PAPER}"/>
@@ -120,9 +124,9 @@ ${text("wide", SITE.toUpperCase(), L, 112, 24, INK, { spacing: 3 })}
 ${text("med", `No. ${serial}`, W - 64, 112, 24, SERIAL, { anchor: "end", spacing: 2 })}
 ${text("med", own + "/", L, 180, ownSize, SOFT)}
 ${nm.lines.map((l, i) => text("bold", l, L, nameAt(i), nm.size, INK)).join("")}
-${text("wide", amount, L - 6, amtY, amtSize, INK)}
+${text("wide", amount, L - 6, amtY + dz, amtSize, INK)}
 ${zero
-    ? text("bold", "Handwritten, as far as the commits say.", L, 432, 30, INK) + text("med", "No agent signed a commit since January 2025", L, 470, 22, SOFT)
+    ? text("bold", "Handwritten, as far as the commits say.", L, 432 + dz, 30, INK) + text("med", "No agent signed a commit since January 2025", L, 470 + dz, 22, SOFT)
     : text("med", "in AI coding tokens since January 2025", L, 424, 27, SOFT) + barAndKey(c.fam, L, ROOM)}
 ${zero ? "" : text("med", "Estimated minimum at list prices", L, 552, 20, SOFT)}
 ${text("med", url, W - 64, 552, 20, SOFT, { anchor: "end" })}
