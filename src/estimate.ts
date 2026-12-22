@@ -27,7 +27,7 @@ export const FAMILIES: { maker: string; name: string; open?: true }[] = [
   { maker: "Google", name: "Gemini 4 Neon" }, { maker: "Google", name: "Other Gemini 4" }, { maker: "Google", name: "Gemini 3, 2.5" }, { maker: "Google", name: "Google tools, model not named", open: true },
   { maker: "Other makers", name: "Grok, DeepSeek, GLM" },
   { maker: "Maker unknown", name: "Copilot, Cursor, etc.", open: true },
-  { maker: "No mark", name: "Likely agent work that nobody marked" }, // see LIKELY below; always the last one
+  { maker: "No mark", name: "Likely agent work" }, // see LIKELY below; always the last one
 ];
 // Without a model, a maker's own tool still says whose model ran. Where such commits do name one, it is the maker's own 99 times in 100.
 const OWN_TOOL: Record<string, number> = { "Claude Code": 3, Codex: 7, "Gemini CLI": 11, Jules: 11 };

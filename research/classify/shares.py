@@ -49,8 +49,8 @@ for repo, m in sorted(by.items()):
     f = R.false(repo); w = ((p > 0) - f[binof(L)]) / (R.t[binof(L)] - f[binof(L)])
     out[repo] = {"n": round(n), "sampled": len(rows), "share": s, "shareLow": float(np.percentile([b[0] for b in bs], 10)), "usd": sc * c.mean() * n, "low": lo * c.mean() * n, "high": hi * c.mean() * n, "tokens": st * tok.mean() * n, "raw": float((w * c).mean() * n), "own": round(float(R.own.get(repo, 1)), 2)}
     per = {}
-    for x, wi, ci in zip(mo, w, c): per[x] = per.get(x, 0) + wi * ci
-    pos = sum(v for v in per.values() if v > 0) or 1; out[repo]["months"] = {x: v / pos for x, v in sorted(per.items()) if v > 0}
+    for x, ci in zip(mo, c): per[x] = per.get(x, 0) + ci
+    out[repo]["months"] = per
     for x, wi, ci in zip(mo, w, c): e = mon.setdefault(x, [0, 0, 0, 0]); e[0] += wi * n / len(rows); e[1] += n / len(rows); e[2] += wi * ci * n / len(rows); e[3] += wi / 1
 json.dump({"repos": out, "months": mon}, open(OUT, "w"))
 A = sum(r["usd"] for r in P["repos"].values()); U = sum(r["usd"] for r in out.values()); sure = sum(r["usd"] for r in out.values() if r["shareLow"] > 0)
@@ -61,6 +61,13 @@ def total(k): # the same sum if the false rate were k times what early 2025 show
         if repo not in out: continue
         rows = list(m.values()); size = P["repos"][repo]["size"]; b = binof(np.array([r["lines"] for r in rows])); f = np.minimum(R.false(repo) * k, .6)[b]; c = np.array([usd(r, size) * P["perToken"].get(r["date"][:7], P["perToken"]["2026-12"]) for r in rows]); z += max(0, (((SC[repo] > 0) - f) / (R.t[b] - f) * c).mean() * out[repo]["n"])
     return z
+# A hundred commits are too few to say how agent work moved month by month in one repo: noise would put some in early 2025, when
+# there was none. So a repo's money follows its own activity, weighted by how much of all unmarked work was agents' that month.
+wave = {x: max(0., v[0] / v[1]) for x, v in mon.items()}
+for r in out.values():
+    m = {x: v * wave[x] for x, v in r["months"].items()}; t = sum(m.values())
+    if not t: m = r["months"]; t = sum(m.values())
+    r["months"] = {x: v / t for x, v in sorted(m.items()) if v > 0}
 sens = {k: total(k) for k in (.5, 1, 2, 3)}
 print("total likely unmarked if people are falsely flagged ... as often: " + ", ".join(f"{k}x ${v:,.0f}" for k, v in sens.items()))
 json.dump({"repos": out, "months": mon, "sens": sens, "found": R.t.tolist(), "false": R.f.tolist(), "known": len(known), "sampled": sum(r["sampled"] for r in out.values()), "ids": {a: [b, sorted(ids[a] & ids[b])] for a, b in SOURCE.items()}}, open(OUT, "w"))
