@@ -22,23 +22,26 @@ for (const [i, name] of readdirSync(scans).filter((f) => f.endsWith(".json.gz"))
   if (i % shards !== shard) continue;
   const scan = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(readFileSync(scans + name)))), repo: string = scan.repo;
   if (done.has(repo) || (only.length && !only.includes(repo))) continue;
+  try { await one(repo, scan); } catch (e) { console.log(repo, "gave up:", String(e).slice(0, 200)); rmSync(`${WORK}/${repo.replace("/", "__")}`, { recursive: true, force: true }); }
+}
+async function one(repo: string, scan: any) {
   const t = Date.now(), counted = new Set(scan.commits.map((c: any) => c.sha)), dir = `${WORK}/${repo.replace("/", "__")}`;
   const end = (o: object) => { appendFileSync(popFile, JSON.stringify({ repo, ...o, sec: Math.round((Date.now() - t) / 1000) }) + "\n"); console.log(repo, JSON.stringify(o)); rmSync(dir, { recursive: true, force: true }); };
   rmSync(dir, { recursive: true, force: true });
   const c = await run(["git", "clone", "-q", "--bare", "--single-branch", "--no-tags", "--filter=blob:none", "--shallow-since=2025-01-01", `https://github.com/${repo}.git`, dir], { timeout: 25 * 60_000 });
-  if (c.code) { if (/no commits selected|shallow/i.test(c.err)) end({ eligible: 0, took: 0 }); else console.log(repo, "clone failed", c.err.slice(0, 160)); rmSync(dir, { recursive: true, force: true }); continue; }
+  if (c.code) { if (/no commits selected|shallow/i.test(c.err)) end({ eligible: 0, took: 0 }); else console.log(repo, "clone failed", c.err.slice(0, 160)); rmSync(dir, { recursive: true, force: true }); return; }
   const log = await run(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", "--since=2025-01-01", "--format=%x01%H%x02%cs%x02%an <%ae>%x02%B", "HEAD"], { timeout: 5 * 60_000 });
   const pick: { sha: string; date: string; body: string }[] = [], months: Record<string, number> = {};
   for (const rec of log.out.split("\x01").slice(1)) {
     const [sha, date, author, ...rest] = rec.split("\x02"), body = rest.join("\x02");
-    if (counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) continue;
+    if (author === undefined || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) continue;
     pick.push({ sha, date, body }); months[date.slice(0, 7)] = (months[date.slice(0, 7)] ?? 0) + 1;
   }
   for (let k = pick.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [pick[k], pick[j]] = [pick[j], pick[k]]; }
   const chosen = pick.slice(0, PER);
-  if (!chosen.length) { end({ eligible: 0, took: 0 }); continue; }
+  if (!chosen.length) { end({ eligible: 0, took: 0 }); return; }
   const raw = await git(dir, ["log", "--no-mailmap", "--no-walk=unsorted", "--stdin", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H"], chosen.map((x) => x.sha).join("\n") + "\n");
-  if (raw.code) { console.log(repo, "git log failed", raw.code); rmSync(dir, { recursive: true, force: true }); continue; }
+  if (raw.code) { console.log(repo, "git log failed", raw.code); rmSync(dir, { recursive: true, force: true }); return; }
   const blobs = new Set<string>(), paths = new Map<string, string[]>();
   for (const rec of raw.out.split("\x01").slice(1)) {
     const [sha, ...ls] = rec.split("\n"), ps: string[] = [], bs: string[] = [];

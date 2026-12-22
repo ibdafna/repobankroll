@@ -30,22 +30,44 @@ export async function run(args: string[], opts: { stdin?: string; timeout?: numb
   return { out, err, code };
 }
 
+// For output too big to hold: hands over one record at a time, each starting with \x01. A big repo's history runs to hundreds of MB.
+export async function each(args: string[], onRecord: (rec: string) => void, opts: { stdin?: string } = {}) {
+  const p = Bun.spawn(args, {
+    stdin: opts.stdin !== undefined ? new Blob([opts.stdin]) : "ignore", stdout: "pipe", stderr: "pipe",
+    env: { PATH: process.env.PATH!, HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C.UTF-8" },
+  });
+  const err = new Response(p.stderr).text(), dec = new TextDecoder();
+  let rest = "", open = false;
+  const take = (text: string) => {
+    const parts = (rest + text).split("\x01"); rest = parts.pop()!;
+    for (const part of parts) { if (open) onRecord(part); open = true; } // what comes before the first \x01 is not a record
+  };
+  try { for await (const chunk of p.stdout) take(dec.decode(chunk, { stream: true })); } catch (e) { p.kill(9); throw e; }
+  take(dec.decode()); if (open) onRecord(rest);
+  return { err: await err, code: await p.exited };
+}
+const own = (s: string) => Buffer.from(s).toString(); // a copy, so a short piece doesn't keep the whole output in memory
+
 const prOf = (s: string) => +(s.match(/\(#(\d+)\)\s*$/)?.[1] ?? s.match(/^(?:Merge pull request|Auto merge of|Rollup merge of) #(\d+)/)?.[1] ?? 0) || null;
 
-type Raw = { sha: string; parents: string[]; date: string; author: string; subject: string; body: string; pr: number | null; branchTool: string | null };
+type Raw = { sha: string; parents: string[]; date: string; author: string; subject: string; pr: number | null; branchTool: string | null; det: ReturnType<typeof detect>; key: string | null; title?: string };
 
 export async function readHistory(dir: string, withSizes = true, onCount: (n: number) => void = () => {}, pulls: Record<number, string> = {}): Promise<History> {
-  const log = await run(["git", "-C", dir, "-c", "core.quotePath=false", "log", "--no-mailmap", "--date=short", "--format=%x01%H%x02%P%x02%cd%x02%an <%ae>%x02%B", "HEAD"]);
   const all = new Map<string, Raw>();
   const order: Raw[] = [];
-  for (const rec of log.out.split("\x01").slice(1)) {
+  // An empty or broken history reads as no commits, as it always has.
+  await each(["git", "-C", dir, "-c", "core.quotePath=false", "log", "--no-mailmap", "--date=short", "--format=%x01%H%x02%P%x02%cd%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
     const [sha, parents, date, author, ...rest] = rec.split("\x02");
-    if (!author || date < SINCE) continue;
+    if (!author || date < SINCE) return;
     const body = rest.join("");
     const subject = body.split("\n", 1)[0];
-    const c: Raw = { sha, parents: parents ? parents.split(" ") : [], date, author, subject, body, pr: prOf(subject), branchTool: null };
-    all.set(sha, c); order.push(c);
-  }
+    const c: Raw = {
+      sha: own(sha), parents: parents ? own(parents).split(" ") : [], date: own(date), author: own(author), subject: own(subject), pr: prOf(subject), branchTool: null, det: detect(author, body),
+      key: body.length > 40 ? new Bun.CryptoHasher("sha1").update(author + "\n" + body.replace(/\(cherry picked from.*/g, "").trim()).digest("base64") : null,
+    };
+    if (c.parents.length > 1 && c.pr) { const t = body.split("\n").slice(1).find((l) => l.trim()); if (t) c.title = own(t.trim().slice(0, 160)); }
+    all.set(c.sha, c); order.push(c);
+  });
   onCount(order.length);
   const titles: Record<number, string> = {};
   // Walk the main line from oldest to newest. What a merge brought in belongs to that pull request.
@@ -54,8 +76,8 @@ export async function readHistory(dir: string, withSizes = true, onCount: (n: nu
   const seen = new Set(main.map((c) => c.sha));
   for (const m of main.reverse()) {
     if (m.parents.length < 2) continue;
-    const tool = toolOfBranch(m.subject), title = m.body.split("\n").slice(1).find((l) => l.trim());
-    if (m.pr && title) titles[m.pr] = title.trim().slice(0, 160);
+    const tool = toolOfBranch(m.subject);
+    if (m.pr && m.title) titles[m.pr] = m.title;
     const stack = m.parents.slice(1);
     while (stack.length) {
       const c = all.get(stack.pop()!);
@@ -75,53 +97,51 @@ export async function readHistory(dir: string, withSizes = true, onCount: (n: nu
     total++;
     if (/\[bot\]|-bot\b|\bbot@/i.test(c.author) && !detect(c.author, "")) bots++;
     if (/^Revert "/.test(c.subject)) continue;
-    let det = detect(c.author, c.body);
+    let det = c.det;
     c.branchTool ??= (c.pr && pulls[c.pr]) || null; // a squashed pull request: git lost the branch name, GitHub kept it
     if (!det && c.branchTool && !/\[bot\]/.test(c.author)) det = { marks: [{ tool: c.branchTool, model: null }], evidence: "branch", effort: null };
     if (!det) continue;
     // The same change cherry-picked or rebased twice is counted once.
-    const key = c.author + "\n" + c.body.replace(/\(cherry picked from.*/g, "").trim();
-    if (c.body.length > 40 && dup.has(key)) continue;
-    dup.add(key);
+    if (c.key && dup.has(c.key)) continue;
+    if (c.key) dup.add(c.key);
     if (det.effort) stated++;
     out.push({ sha: c.sha, date: c.date, subject: c.subject.slice(0, 160), pr: c.pr, squash: /\(#\d+\)\s*$/.test(c.subject), det, lines: 0, files: 0 });
   }
   if (withSizes && out.length) {
     const by = new Map(out.map((c) => [c.sha, c]));
-    const show = (shas: string[], ...rest: string[]) => run(["git", "-C", dir, "-c", "core.quotePath=false", "-c", "diff.renameLimit=200", "log", "--no-walk=unsorted", "--stdin", "--no-mailmap", ...rest], { stdin: shas.join("\n") + "\n" });
+    const show = (onRecord: (rec: string) => void, shas: string[], ...rest: string[]) => each(["git", "-C", dir, "-c", "core.quotePath=false", "-c", "diff.renameLimit=200", "log", "--no-walk=unsorted", "--stdin", "--no-mailmap", ...rest], onRecord, { stdin: shas.join("\n") + "\n" });
     // The clone has no file contents yet. List the versions these commits touched and fetch exactly those, in bulk.
     const blobs = new Set<string>(), mixed = new Set<string>(); // mixed: commits that also touched a generated file
-    const raw = await show([...by.keys()], "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H");
-    if (raw.code) throw new Error("listing changes failed: " + raw.err.slice(0, 200));
-    for (const rec of raw.out.split("\x01").slice(1)) {
+    const raw = await show((rec) => {
       const rows = rec.split("\n");
       for (const l of rows.slice(1)) {
         const m = l.match(/^:(\d+) (\d+) (\w+) (\w+) \w+\t(.*)$/);
         if (!m) continue;
-        if (isGenerated(m[5])) { mixed.add(rows[0]); continue; }
-        if (m[1][0] === "1" && m[1] !== "160000") blobs.add(m[3]);
-        if (m[2][0] === "1" && m[2] !== "160000") blobs.add(m[4]);
+        if (isGenerated(m[5])) { mixed.add(own(rows[0])); continue; }
+        if (m[1][0] === "1" && m[1] !== "160000") blobs.add(own(m[3]));
+        if (m[2][0] === "1" && m[2] !== "160000") blobs.add(own(m[4]));
       }
-    }
+    }, [...by.keys()], "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H");
+    if (raw.code) throw new Error("listing changes failed: " + raw.err.slice(0, 200));
     const want = [...blobs];
     for (let i = 0; i < want.length; i += 40_000) {
       const f = await run(["git", "-C", dir, "-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], { stdin: want.slice(i, i + 40_000).join("\n") + "\n", timeout: 20 * 60_000 });
       if (f.code) throw new Error("fetch failed: " + f.err.slice(0, 200));
     }
     // Only the mixed commits need git to leave files out, so only they pay for the patterns; four at once.
-    const jobs = [show([...by.keys()].filter((x) => !mixed.has(x)), "--numstat", "--format=%x01%H")];
-    const rest = [...mixed], step = Math.ceil(rest.length / 4) || 1;
-    for (let i = 0; i < rest.length; i += step) jobs.push(show(rest.slice(i, i + step), "--numstat", "--format=%x01%H", "--", ".", ...GENERATED));
-    const sized = await Promise.all(jobs), bad = sized.find((r) => r.code);
-    if (bad) throw new Error("numstat failed: " + bad.err.slice(0, 200));
-    for (const rec of sized.flatMap((r) => r.out.split("\x01").slice(1))) {
-      const rows = rec.split("\n"), c = by.get(rows[0]); if (!c) continue;
+    const size = (rec: string) => {
+      const rows = rec.split("\n"), c = by.get(rows[0]); if (!c) return;
       for (const r of rows.slice(1)) {
         const [a, d, f] = r.split("\t");
         if (!f || a === "-") continue;
         c.lines += +a + +d; c.files++;
       }
-    }
+    };
+    const jobs = [show(size, [...by.keys()].filter((x) => !mixed.has(x)), "--numstat", "--format=%x01%H")];
+    const rest = [...mixed], step = Math.ceil(rest.length / 4) || 1;
+    for (let i = 0; i < rest.length; i += step) jobs.push(show(size, rest.slice(i, i + step), "--numstat", "--format=%x01%H", "--", ".", ...GENERATED));
+    const sized = await Promise.all(jobs), bad = sized.find((r) => r.code);
+    if (bad) throw new Error("numstat failed: " + bad.err.slice(0, 200));
   }
   const used = new Set(out.map((c) => c.pr));
   for (const k in titles) if (!used.has(+k)) delete titles[k];
