@@ -8,8 +8,6 @@ D, OUT, DIRS = sys.argv[1] + "/", sys.argv[2], sys.argv[3:]
 drop = {tuple(x) for x in json.load(open(D + "edges.json"))} | {(r["repo"], r["sha"]) for r in json.load(open(D + "distorted.json"))}
 known = load([("entire", "agent", D + "pos.jsonl"), ("marked", "agent", D + "marked.jsonl"), ("banned", "human", D + "policy.jsonl"), ("control", "human", D + "controls.jsonl")], [D + "jev.jsonl", D + "jev-controls.jsonl"], drop)
 M = Both().fit(known, np.array([r["y"] for r in known]), weights(known))
-o = json.load(open(D + "oof.json")); R = Rates(np.array(o["p"]), np.array(o["set"]), np.array(o["repo"]), o["lines"], 0.)
-print("found by size", R.t.round(2), "falsely flagged by size", R.f.round(3))
 J = {}
 for f in glob.glob(D + "jev-sample*.jsonl"):
     for r in map(json.loads, open(f)): J[r["repo"], r["sha"]] = [r["a"][q] for q in QS]
@@ -22,15 +20,30 @@ for d in DIRS:
         for l in open(f):
             r = json.loads(l); k = (r["repo"], r["sha"])
             if k in J and k not in drop: by.setdefault(r["repo"], {})[r["sha"]] = dict(r, a=J[k])
+# A change repeated in one repo counts once, and history two ranked repos share counts for the project it came from.
+SOURCE = {"openinterpreter/openinterpreter": "openai/codex", "anywhere-labs/dsh-desktop": "deepseek-ai/deepseek-harness", "can1357/oh-my-pi": "earendil-works/pi", "webadderallorg/Recordly": "siddharthvaddem/openscreen"}
+ids, uniq = {}, {}
+for r in map(json.loads, open(D + "repeats.jsonl")):
+    uniq[r["repo"]] = (r["unique"], r["eligible"])
+    if r["repo"] in SOURCE or r["repo"] in SOURCE.values(): ids[r["repo"]] = {r["ids"][i:i + 14] for i in range(0, len(r["ids"]), 14)}
+for a, b in SOURCE.items():
+    both = ids[a] & ids[b]; uniq[a] = (uniq[a][0] - len(both), uniq[a][1])
+    if a in by: by[a] = {k: v for k, v in by[a].items() if k[:14] not in both}
+SC = {}
+for repo, m in by.items(): SC[repo] = M.score(list(m.values())) if m else np.zeros(0)
+E = [(s, u, r["lines"]) for u, m in by.items() for s, r in zip(SC[u], m.values()) if r["date"][:7] <= "2025-03"]
+o = json.load(open(D + "oof.json")); K = [np.array(o[k]) for k in ("p", "set", "repo")]
+R = Rates(*K, o["lines"], 0., early=(np.array([e[0] for e in E]), [e[1] for e in E], [e[2] for e in E]))
+print(len(E), "early commits. found by size", R.t.round(2), "falsely flagged by size", R.f.round(3), "in the known human sets", R.known.round(3))
 def usd(r, size):
     k = P["squash"] if re.search(r"\(#\d+\)\s*$", r["message"].split("\n", 1)[0]) else P["commit"]
     return np.exp(k["a"] + k["b"] * np.log(min(8000, max(1, r["lines"])))) * size
 rng = np.random.default_rng(5); out, mon = {}, {}
 for repo, m in sorted(by.items()):
     rows = list(m.values()); q = pop[repo]; me = P["repos"].get(repo); 
-    if not me: continue
-    p = M.score(rows); L = np.array([r["lines"] for r in rows]); tok = np.array([usd(r, me["size"]) for r in rows]); mo = [r["date"][:7] for r in rows]; c = tok * np.array([P["perToken"].get(x, P["perToken"]["2026-12"]) for x in mo])
-    seen = q["took"] + q.get("none", 0) + q.get("big", 0); n = q["eligible"] * q["took"] / max(seen, 1) # commits with real files in them
+    if not me or not rows: continue
+    p = SC[repo]; L = np.array([r["lines"] for r in rows]); tok = np.array([usd(r, me["size"]) for r in rows]); mo = [r["date"][:7] for r in rows]; c = tok * np.array([P["perToken"].get(x, P["perToken"]["2026-12"]) for x in mo])
+    seen = q["took"] + q.get("none", 0) + q.get("big", 0); u = uniq.get(repo) or (q["eligible"], q["eligible"]); n = min(q["eligible"], u[0]) * q["took"] / max(seen, 1) # commits with real files in them
     (s, sc), bs = share(R, repo, p, L, c, rng, 200); (_, st), _ = share(R, repo, p, L, tok)
     lo, hi = (float(np.percentile([b[k] for b in bs], x)) for k, x in ((1, 10), (1, 90)))
     f = R.false(repo); w = ((p > 0) - f[binof(L)]) / (R.t[binof(L)] - f[binof(L)])
@@ -39,6 +52,13 @@ for repo, m in sorted(by.items()):
 json.dump({"repos": out, "months": mon}, open(OUT, "w"))
 A = sum(r["usd"] for r in P["repos"].values()); U = sum(r["usd"] for r in out.values()); sure = sum(r["usd"] for r in out.values() if r["shareLow"] > 0)
 print(f"{len(out)} repos. marked ${A:,.0f}; likely unmarked ${U:,.0f} (without rounding up at zero ${sum(r['raw'] for r in out.values()):,.0f}; from repos whose range excludes zero ${sure:,.0f}, {sum(r['shareLow'] > 0 for r in out.values())} repos)")
+def total(k): # the same sum if the false rate were k times what early 2025 shows
+    z = 0
+    for repo, m in by.items():
+        if repo not in out: continue
+        rows = list(m.values()); size = P["repos"][repo]["size"]; b = binof(np.array([r["lines"] for r in rows])); f = np.minimum(R.false(repo) * k, .6)[b]; c = np.array([usd(r, size) * P["perToken"].get(r["date"][:7], P["perToken"]["2026-12"]) for r in rows]); z += max(0, (((SC[repo] > 0) - f) / (R.t[b] - f) * c).mean() * out[repo]["n"])
+    return z
+print("total likely unmarked if people are falsely flagged ... as often: " + ", ".join(f"{k}x ${total(k):,.0f}" for k in (.5, 1, 2, 3)))
 print("share of unmarked commits that is agent work, by month:"); print("  " + ", ".join(f"{k} {v[0] / v[1]:.0%}" for k, v in sorted(mon.items())))
 print("projects that ban AI code:", {u: f"{out[u]['share']:.0%} of {out[u]['n']}" for u in ("ziglang/zig", "servo/servo", "qemu/qemu") if u in out})
 top = sorted(P["repos"], key=lambda u: -(P["repos"][u]["usd"] + out.get(u, {"usd": 0})["usd"]))[:20]
