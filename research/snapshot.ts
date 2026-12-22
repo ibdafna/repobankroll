@@ -17,9 +17,11 @@ const js = unlink(swap(await Bun.file(pub + "app.js").text(), [[`import { THINGS
 if (/github\.com\/.*href/.test(js) || /^import /m.test(js)) throw new Error("the snapshot can't link out or import");
 const css = (await Bun.file(pub + "style.css").text()).replace(/@font-face \{.*\}\n/g, ""); if (/\d(s|d|l)?vh\b/.test(css)) throw new Error("the snapshot can't be sized to the window's height");
 const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--"), stack = (await Bun.file(pub + "stack.js").text()).replace(/^export \{.*\n/gm, "").replace(/^export /gm, "");
+// A framed page may not be allowed to submit forms, so the box is run by hand.
+const ENTER = `const go = (e) => { e.preventDefault(); $("#find").dispatchEvent(new Event("submit", { cancelable: true })); }; $("#go").onclick = go; $("#q").addEventListener("keydown", (e) => { if (e.key === "Enter") go(e); });`;
 const html = swap(page.replace(/<link rel="(preload|icon|canonical)"[^>]*>\n?/g, "").replace(/<meta (?:property="og:|name="(?:twitter:|description))[^>]*>\n?/g, "").replace(/<script>try\{.*<\/script>\n/, ""), [
   [`<link rel="stylesheet" href="/style.css">`, `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..900&amp;family=Doto:ROND,wght@100,900&amp;family=Sometype+Mono:wght@500..700&amp;display=swap">\n<style>${css}</style>`],
   [`<a class="name" href="/">Repo Bankroll</a>`, `<span class="name">Repo Bankroll</span>`],
-  [`<script src="/app.js" type="module"></script>`, `<script type="module">const DETAILS = ${JSON.stringify(details, round).replace(/</g, "\\u003c")}, IMAGES = ${JSON.stringify(images)};\n${safe(stack)}\n${safe(js)}</script>`],
+  [`<script src="/app.js" type="module"></script>`, `<script type="module">const DETAILS = ${JSON.stringify(details, round).replace(/</g, "\\u003c")}, IMAGES = ${JSON.stringify(images)};\n${safe(stack)}\n${safe(js)}\n${ENTER}</script>`],
 ]).replaceAll("http://localhost:3000", "https://repobankroll.com");
 await Bun.write(process.argv[2], html); console.log(Object.keys(details).length, "repos,", want.length, "images,", (html.length / 1e6).toFixed(1), "MB");
