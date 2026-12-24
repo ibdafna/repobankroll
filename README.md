@@ -15,6 +15,10 @@ There are no dependencies to install: Bun and git are enough. Settings are envir
 | `DATA_DIR` | Where scans are kept. `data` by default. Put it on a disk that lasts |
 | `WORK_DIR` | Where repos are copied during a scan. `/tmp` by default. Large repos need several GB |
 | `GITHUB_TOKEN` | Reads star counts and pull request branch names past GitHub's anonymous limit (10 searches a minute, shared by everyone on the same address). Needed in production |
+| `SCAN_USER` | The user git runs as. The Dockerfile sets `scan`, who can write only to `WORK_DIR` and can't read the server's keys. Needs the server to start as root |
+| `SCANS` | `off` stops new scans and leaves everything else up |
+| `SCAN_WORKERS`, `SCANS_PER_HOUR` | Scans at once (2) and from everyone together in an hour (1,500) |
+| `SCAN_MINUTES`, `SCAN_DISK_GB`, `SCAN_MEMORY_GB`, `DISK_FREE_GB` | What one visitor's scan may use: 6 minutes to the first figure, 3 GB of disk, 1 GB for each git process, and never the last 3 GB of the disk |
 | `TRUST_PROXY` | `fly` on Fly, `cloudflare` behind Cloudflare: which proxy header names the visitor, so the limit of 10 scans an hour applies per visitor. Only the named proxy's header is trusted |
 | `SITE_NAME` | The name on the page, the share cards and the posts. `Repo Bankroll` by default |
 | `PUBLIC_URL` | The site's public address, such as `https://example.com`, for share links and card images. Without it, the address comes from the request and the proxy's `X-Forwarded-Proto` |
@@ -66,3 +70,13 @@ To refit the curves, run `research/extract_receipts.py` on a clone of each repo 
 `bun research/snapshot.ts out.html`, with the server running, writes the whole ranking as one file that needs no server. It can't scan.
 
 `research/council` holds the two independent reviews, by Codex and Antigravity, that the method is based on.
+
+## What a pasted repo can and can't do
+
+Nothing in a repo is ever run. A scan makes a bare copy with no working files, reads it with git and deletes it. Only `github.com/owner/name` is fetched, over https, and the name is checked before git sees it.
+
+- Limits on each visitor's scan are in `src/limits.ts`. Over any of them, git and its helpers are killed and the copy is deleted. `src/bulk.ts` is not held to them.
+- Git is first in line to be ended if the Machine runs out of memory, ahead of the site.
+- Each address gets 10 scans an hour and 2 at a time. A /64 of IPv6 counts as one address. Another site can't start a scan from a visitor's browser.
+- The ranking holds only the repos in `data/top.json`, because anyone can forge agent commits in a repo of their own. A pasted repo gets its own page, images and the place it would take.
+- Not covered: a flood from many addresses can still fill the queue, so new visitors would wait. Everything already scanned keeps working. `SCANS=off` is the switch for that.

@@ -27,7 +27,7 @@ function stack(drop) {
   $("#who").replaceChildren(...(shown.all ? [shown.repo] : [own + "/", el("wbr"), nm]));
   $("#tall").textContent = h; $("#tall").style.setProperty("--k", Math.min(1, 6.2 / h.length)); $("#tall").style.letterSpacing = h.includes("44") ? "-.012em" : ""; /* two wide 4s run into each other */ $("#cmp").textContent = compare(u) + ".";
   $("#say").replaceChildren(...(u > 0 ? [el("b", { textContent: `About ${short(u)} in AI tokens` }), " "] : []), shown.all ? "Our estimate of what their AI agents used, in $1 bills. How tall is yours?" : u > 0 ? "Our estimate, stacked in $1 bills." : "No commit since January 2025 looks like an AI agent's work. Handwritten, as far as we can tell.");
-  $("#fine").textContent = shown.all ? "At list prices, since January 2025. Heights are to scale; the width of the pile is not." : u <= 0 ? "The dashed outline is where a pile would stand. Heights are to scale." : `Number ${num(shown.rank)} of ${num(Math.max(D.totals.repos, shown.rank))} repos, at list prices since January 2025. Heights are to scale; the width of the pile is not.`;
+  $("#fine").textContent = shown.all ? "At list prices, since January 2025. Heights are to scale; the width of the pile is not." : u <= 0 ? "The dashed outline is where a pile would stand. Heights are to scale." : `${shown.added && shown.rank > D.totals.repos ? "An estimate" : shown.added ? `That would be number ${num(shown.rank)} among GitHub's top ${num(D.totals.top)} repos` : `Number ${num(shown.rank)} of ${num(D.totals.repos)} repos`}, at list prices since January 2025. Heights are to scale; the width of the pile is not.`;
   $("#acts").hidden = shown.all;
 }
 let seen = 0; new ResizeObserver(() => { const w = $("#art").parentElement.clientWidth; if (w !== seen) { seen = w; stack(!shown.drawn); shown.drawn = true; sky(); } }).observe($(".hero"));
@@ -46,7 +46,7 @@ function slip(d) {
     line("Commits read", num(d.commits)), line("By agents", num(d.signed + (d.likely?.commits ?? 0))), d.usd > 0 && line("Tokens", tok(d.tokens)), d.usd > 0 && line("Biggest month", monthOf(best)),
     d.usd > 0 && el("div", { className: "hist", role: "img", ariaLabel: `Spend by month, highest ${usd(top)} in ${monthOf(best)}` }, ...months.map((x, i) => { const b = el("i", { title: `${monthOf(i)}: ${usd(x)}` }); b.style.height = (100 * x) / top + "%"; return b; })), d.usd > 0 && el("div", { className: "ends" }, el("span", { textContent: monthOf(0) }), el("span", { textContent: monthOf(months.length - 1) })), el("hr"),
     el("p", { className: "tl", textContent: "TOTAL" }), total, d.low != null && d.usd > 0 && el("p", { className: "c", textContent: `Probably between ${usd(d.low)} and ${usd(d.high)}` }),
-    el("div", { className: "foot2" }, el("div", { className: "bars", ariaHidden: "true" }, ...Array.from({ length: 47 }, () => { const b = el("i"); b.style.flex = 1 + Math.floor(rnd() * 3.4); return b; })), d.usd <= 0 ? el("p", { className: "stamp" }, el("b", { textContent: "No" }), "charge") : d.rank ? el("p", { className: "stamp" }, el("b", { textContent: "No. " + num(d.rank) }), `of ${num(Math.max(D.totals.repos, d.rank))}`) : null),
+    el("div", { className: "foot2" }, el("div", { className: "bars", ariaHidden: "true" }, ...Array.from({ length: 47 }, () => { const b = el("i"); b.style.flex = 1 + Math.floor(rnd() * 3.4); return b; })), d.usd <= 0 ? el("p", { className: "stamp" }, el("b", { textContent: "No" }), "charge") : d.rank && !(d.added && d.rank > D.totals.repos) ? el("p", { className: "stamp" }, el("b", { textContent: "No. " + num(d.rank) }), `of ${num(Math.max(D.totals.repos, d.rank))}`) : null),
     el("p", { className: "c thx", textContent: "Estimate at list prices. No refunds." }));
 }
 const everyone = () => { // the same receipt for all repos together, one line per maker
@@ -119,7 +119,7 @@ $("#more").onclick = () => { limit += 50; render(); };
 $("#repos").append(...rows.map((r) => el("option", { value: r.r })));
 const parse = (s) => s.trim().match(/^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([A-Za-z0-9][\w.-]*)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/)?.slice(1, 3).join("/");
 const toRow = (d) => ({ r: d.repo, n: d.rank, s: d.starRank, st: d.stars, u: d.usd, t: d.tokens / 1e6, c: d.commits, a: d.signed + (d.likely?.commits ?? 0), f: d.fam, m: d.months, l: d.lang, d });
-function place(d) { // put a scanned repo in the ranking, or move it if it was there
+function place(d) { // show the visitor's own repo in the ranking, or move it if it was there. Only this page does: others never see it there
   const i = rows.findIndex((r) => r.r === d.repo); if (i >= 0) { const was = rows[i].n; rows.splice(i, 1); rows.forEach((x) => { if (x.n > was) x.n--; }); nodes.delete(d.repo); }
   if (d.usd > 0) { rows.forEach((x) => { if (x.n >= d.rank) x.n++; }); rows.push(toRow(d)); } render(); sky();
 }
@@ -157,13 +157,13 @@ async function settle(asked, d) {
 
 /* ---------- Post it ---------- */
 function lines(d, front) {
-  const u = short(d.usd), n = nameOf(d.repo), rk = d.rank ? `#${num(d.rank)} of ${num(Math.max(D.totals.repos, d.rank))}` : "", c = d.all || d.usd > 0 ? compare(d.usd) : "", few = d.usd < 15;
+  const u = short(d.usd), n = nameOf(d.repo), rk = d.added ? (d.rank > D.totals.repos ? "" : `enough for #${num(d.rank)} among GitHub's top ${num(D.totals.top)}`) : d.rank ? `#${num(d.rank)} of ${num(D.totals.repos)}` : "", c = d.all || d.usd > 0 ? compare(d.usd) : "", few = d.usd < 15;
   if (d.all) return [`AI agents ran up an estimated ${u} in tokens on GitHub's ${num(D.totals.top)} top repos. In $1 bills, that's ${says(inch(d.usd))} high. ${c}. How tall is yours?`, `Stars are free. Tokens are not. Paste your repo and see its AI bill stacked in $1 bills.`];
   if (d.usd <= 0) return front ? [`Front page news: ${d.repo} spent $0 on AI tokens. Is your repo next?`, `Extra, extra! ${n} is still written by hand, as far as anyone can tell. Is yours?`] : [`${d.repo}: $0 in AI tokens. Not one bill to stack. What did yours cost?`, `Handwritten, as far as anyone can tell: ${d.repo} shows no AI agent's work since 2025. How about yours?`];
   if (front) return [`Front page news: ${d.repo} has run up an estimated ${u} in AI tokens since January 2025. Is your repo next?`, `Extra, extra! ${n}'s AI bill hits an estimated ${u}. Read all about it.`];
   return [
     few ? `${d.repo}'s whole AI bill since 2025: an estimated ${u}. That's ${height(d.usd)}. What did yours cost?` : `${n}'s AI bill: an estimated ${u}. In $1 bills, that's ${says(inch(d.usd))} high. ${c}. How tall is yours?`,
-    `Stars are free. Tokens are not. ${d.repo}: an estimated ${u} in AI tokens since 2025, ${rk}. What did yours cost?`,
+    `Stars are free. Tokens are not. ${d.repo}: an estimated ${u} in AI tokens since 2025${rk && ", " + rk}. What did yours cost?`,
     `The AI bill for ${d.repo}: an estimated ${u} since January 2025. ${c}, in $1 bills. What's yours?`,
   ];
 }

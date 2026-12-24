@@ -1,5 +1,6 @@
-// Everything the page needs, held in memory: scans on disk, estimates computed at start, stars from GitHub.
-import { allScans, DATA, type RawScan } from "./scan";
+// The ranking is GitHub's most starred repos and nothing else: anyone can make a repo with forged agent commits, or a rude name, and paste it in.
+// A pasted repo gets its own page, images and place, "where it would stand", but never a row others see, and it moves nobody else's number.
+import { savedScan, DATA, type RawScan } from "./scan";
 import { estimate, type Detail } from "./estimate";
 
 export type Meta = { stars: number; lang: string | null; about: string | null; starRank: number | null; added: boolean };
@@ -12,21 +13,26 @@ const metaFile = Bun.file(`${DATA}/added.json`);
 const added: Record<string, Omit<Meta, "starRank" | "added">> = (await metaFile.exists()) ? await metaFile.json() : {};
 const starred = new Map(top.map((t, i) => [t.full_name.toLowerCase(), { stars: t.stargazers_count, lang: t.language, about: t.description, starRank: i + 1, added: false } as Meta]));
 
-const entries = new Map<string, Entry>();
+const entries = new Map<string, Entry>(), pasted = new Map<string, Entry>(); // pasted: read from disk when asked for, the latest 1,000 kept
 let ranked: Entry[] = [];
 export const TOP_COUNT = top.length;
 
-function put(raw: RawScan) {
+function entryOf(raw: RawScan): Entry {
   const key = raw.repo.toLowerCase(), a = added[key];
   const meta = starred.get(key) ?? { stars: a?.stars ?? 0, lang: a?.lang ?? null, about: a?.about ?? null, starRank: null, added: true };
-  entries.set(key, { ...estimate(raw), ...meta, rank: 0 });
+  return { ...estimate(raw), ...meta, rank: 0 };
 }
 function rank() { ranked = [...entries.values()].sort((a, b) => b.usd - a.usd || b.stars - a.stars); ranked.forEach((e, i) => (e.rank = i + 1)); }
-for (const raw of allScans()) put(raw);
+for (const t of top) { const raw = savedScan(t.full_name); if (raw) entries.set(raw.repo.toLowerCase(), entryOf(raw)); }
 rank();
 
 export const getRanked = () => ranked;
-export const getEntry = (repo: string) => entries.get(repo.toLowerCase());
+const stand = (e: Entry) => { const i = ranked.findIndex((x) => x.usd < e.usd); e.rank = i < 0 ? ranked.length + 1 : i + 1; return e; };
+const keep = (key: string, e: Entry) => { pasted.delete(key); pasted.set(key, e); if (pasted.size > 1000) pasted.delete(pasted.keys().next().value!); return e; };
+export function getEntry(repo: string): Entry | undefined {
+  const key = repo.toLowerCase(), e = entries.get(key) ?? pasted.get(key); if (e) return e.added ? stand(e) : e;
+  const raw = starred.has(key) ? null : savedScan(key); return raw ? stand(keep(key, entryOf(raw))) : undefined;
+}
 export async function addScan(raw: RawScan) {
   const key = raw.repo.toLowerCase();
   if (!starred.has(key)) {
@@ -35,7 +41,8 @@ export async function addScan(raw: RawScan) {
     added[key] = { stars: d?.stargazers_count ?? 0, lang: d?.language ?? null, about: d?.description ?? null };
     await Bun.write(metaFile, JSON.stringify(added));
   }
-  put(raw); rank();
+  if (starred.has(key)) { entries.set(key, entryOf(raw)); rank(); } else keep(key, entryOf(raw));
+  return starred.has(key);
 }
 // One short row per repo for the table: the page asks for the rest when a row opens.
 export const row = (e: Entry) => ({

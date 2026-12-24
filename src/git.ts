@@ -1,6 +1,7 @@
 // Reads a repo's history since January 2025 and returns every landed commit an agent signed.
 import { detect, toolOfBranch, type Detection } from "./detect";
 import { readFileSync, existsSync } from "node:fs";
+import { spawnGit, cap, check, LIMITS } from "./limits";
 
 export const SINCE = "2025-01-01";
 export type AgentCommit = {
@@ -18,36 +19,30 @@ const rx = (g: string) => g.replace(/\./g, "\\.").replace(/\*/g, "[^/]*");
 const GENERATED_RE = new RegExp(`(?:^|/)(?:(?:${DIRS.map(rx).join("|")})/.*|${FILES.map(rx).join("|")})$`, "is");
 export const isGenerated = (path: string) => GENERATED_RE.test(path.replace(/^"|"$/g, ""));
 
-export async function run(args: string[], opts: { stdin?: string; timeout?: number } = {}) {
-  const p = Bun.spawn(args, {
-    stdin: opts.stdin !== undefined ? new Blob([opts.stdin]) : "ignore", stdout: "pipe", stderr: "pipe",
-    env: { PATH: process.env.PATH!, HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C.UTF-8" },
-  });
-  const t = opts.timeout ? setTimeout(() => p.kill(9), opts.timeout) : null;
-  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-  const code = await p.exited;
-  if (t) clearTimeout(t);
-  return { out, err, code };
+export async function run(args: string[], opts: { stdin?: string; timeout?: number; env?: Record<string, string>; max?: number } = {}) {
+  const p = spawnGit(args, opts), dec = new TextDecoder(), parts: string[] = []; let n = 0;
+  for await (const c of p.out) { if ((n += c.length) > (opts.max ?? Infinity)) { p.kill(); break; } parts.push(dec.decode(c, { stream: true })); }
+  const code = await p.done; check();
+  return { out: parts.join("") + dec.decode(), err: await p.err, code: n > (opts.max ?? Infinity) ? -1 : code };
 }
 
 // For output too big to hold: hands over one record at a time, each starting with \x01. A big repo's history runs to hundreds of MB.
-export async function each(args: string[], onRecord: (rec: string) => void, opts: { stdin?: string } = {}) {
-  const p = Bun.spawn(args, {
-    stdin: opts.stdin !== undefined ? new Blob([opts.stdin]) : "ignore", stdout: "pipe", stderr: "pipe",
-    env: { PATH: process.env.PATH!, HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C.UTF-8" },
-  });
-  const err = new Response(p.stderr).text(), dec = new TextDecoder();
-  let rest = "", open = false;
+export async function each(args: string[], onRecord: (rec: string) => void, opts: { stdin?: string; env?: Record<string, string> } = {}) {
+  const p = spawnGit(args, opts), dec = new TextDecoder();
+  let held: string[] = [], size = 0, total = 0, open = false;
   const take = (text: string) => {
-    const parts = (rest + text).split("\x01"); rest = parts.pop()!;
-    for (const part of parts) { if (open) onRecord(part); open = true; } // what comes before the first \x01 is not a record
+    const parts = text.split("\x01");
+    for (const part of parts.slice(0, -1)) { held.push(part); const rec = held.join(""); held = []; size = 0; if (open) onRecord(rec); open = true; } // what comes before the first \x01 is not a record
+    const last = parts.at(-1)!; held.push(last); size += last.length; cap(size, LIMITS.record, "one commit's size");
   };
-  try { for await (const chunk of p.stdout) take(dec.decode(chunk, { stream: true })); } catch (e) { p.kill(9); throw e; }
-  take(dec.decode()); if (open) onRecord(rest);
-  return { err: await err, code: await p.exited };
+  try { for await (const chunk of p.out) { cap((total += chunk.length), LIMITS.output, "the history's size"); take(dec.decode(chunk, { stream: true })); } } catch (e) { p.kill(); throw e; }
+  take(dec.decode()); if (open) onRecord(held.join(""));
+  const code = await p.done; check();
+  return { err: await p.err, code };
 }
 const own = (s: string) => Buffer.from(s).toString(); // a copy, so a short piece doesn't keep the whole output in memory
 
+const clip = (s: string) => (s.length > 400 ? s.slice(0, 200) + s.slice(-200) : s); // the pull request number sits at one end or the other
 const prOf = (s: string) => +(s.match(/\(#(\d+)\)\s*$/)?.[1] ?? s.match(/^(?:Merge pull request|Auto merge of|Rollup merge of) #(\d+)/)?.[1] ?? 0) || null;
 
 type Raw = { sha: string; parents: string[]; date: string; author: string; subject: string; pr: number | null; branchTool: string | null; det: ReturnType<typeof detect>; key: string | null; title?: string };
@@ -62,11 +57,11 @@ export async function readHistory(dir: string, withSizes = true, onCount: (n: nu
     const body = rest.join("");
     const subject = body.split("\n", 1)[0];
     const c: Raw = {
-      sha: own(sha), parents: parents ? own(parents).split(" ") : [], date: own(date), author: own(author), subject: own(subject), pr: prOf(subject), branchTool: null, det: detect(author, body),
+      sha: own(sha), parents: parents ? own(parents).split(" ") : [], date: own(date), author: own(author.slice(0, 400)), subject: own(clip(subject)), pr: prOf(subject), branchTool: null, det: detect(author, body),
       key: body.length > 40 ? new Bun.CryptoHasher("sha1").update(author + "\n" + body.replace(/\(cherry picked from.*/g, "").trim()).digest("base64") : null,
     };
     if (c.parents.length > 1 && c.pr) { const t = body.split("\n").slice(1).find((l) => l.trim()); if (t) c.title = own(t.trim().slice(0, 160)); }
-    all.set(c.sha, c); order.push(c);
+    all.set(c.sha, c); order.push(c); cap(order.length, LIMITS.commits, "commits");
   });
   onCount(order.length);
   const titles: Record<number, string> = {};
@@ -121,6 +116,7 @@ export async function readHistory(dir: string, withSizes = true, onCount: (n: nu
         if (m[1][0] === "1" && m[1] !== "160000") blobs.add(own(m[3]));
         if (m[2][0] === "1" && m[2] !== "160000") blobs.add(own(m[4]));
       }
+      cap(blobs.size, LIMITS.files, "files changed");
     }, [...by.keys()], "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H");
     if (raw.code) throw new Error("listing changes failed: " + raw.err.slice(0, 200));
     const want = [...blobs];

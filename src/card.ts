@@ -1,5 +1,5 @@
 // The share images, 1200 by 630: a repo's pile of bills, or its front page. Social sites show one when someone posts a link. Also the README badge.
-import { Resvg } from "@resvg/resvg-js";
+import { renderAsync } from "@resvg/resvg-js";
 import opentype from "opentype.js";
 import { esc, num, short, long, height, compare, wall, measureWith } from "../public/stack.js";
 
@@ -27,7 +27,7 @@ function wrap(font: Font, t: string, size: number, room: number, track = 0): str
 }
 const frame = (inner: string, bg: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="${bg}"/>${inner}</svg>`;
 
-export type CardInput = { repo: string; usd: number; rank: number; of: number; host: string; months: number[] };
+export type CardInput = { repo: string; usd: number; rank: number; of: number; pasted?: boolean; host: string; months: number[] };
 const AIR = [[-150, 26, 58, -22, 12], [-122, -46, 44, 16, -12], [128, -52, 50, 24, -14]], FLOOR = 72;
 const cut = (font: Font, t: string, size: number, room: number) => { if (width(font, t, size) <= room) return t; while (t && width(font, t + "...", size) > room) t = t.slice(0, -1); return t + "..."; };
 // A repo's name in one line, or in two broken at a slash, a hyphen or the like. What still does not fit is cut.
@@ -59,7 +59,7 @@ function stackSvg(who: string[], name: string, key: string, usd: number, strap: 
 const address = (c: { host: string; repo: string }) => (width("nine", `${c.host}/${c.repo}`, 24) <= 740 ? `${c.host}/${c.repo}` : c.host);
 export function cardSvg(c: CardInput) {
   const name = c.repo.split("/")[1], some = c.usd > 0;
-  return stackSvg(nameLines("nine", c.repo, 34, 590), name, c.repo, c.usd, some ? `About ${short(c.usd)} in AI tokens` : "Handwritten, as far as we can tell", some ? `Our estimate since January 2025, in $1 bills. Number ${num(c.rank)} of ${num(c.of)} repos.` : "No commit since January 2025 looks like an AI agent's work.", address(c));
+  return stackSvg(nameLines("nine", c.repo, 34, 590), name, c.repo, c.usd, some ? `About ${short(c.usd)} in AI tokens` : "Handwritten, as far as we can tell", some ? `Our estimate since January 2025, in $1 bills.${!c.pasted ? ` Number ${num(c.rank)} of ${num(c.of)} repos.` : c.rank <= c.of ? ` Would be number ${num(c.rank)} in GitHub's top ${num(c.of)}.` : ""}` : "No commit since January 2025 looks like an AI agent's work.", address(c));
 }
 export type HomeInput = { total: number; repos: number; host: string };
 export const homeSvg = (h: HomeInput) => stackSvg([`GitHub's ${num(h.repos)} top repos`], "Their AI bill", "all", h.total, `About ${short(h.total)} in AI tokens`, "Our estimate of what their AI agents used since January 2025. How tall is yours?", h.host);
@@ -109,7 +109,7 @@ export function frontSvg(c: CardInput, n: number) {
   return frame(`<rect width="1200" height="74" fill="#e8121f"/>${text("anton", `The ${SITE}`, 40, 57, 54, "#fff", { track: -.01 })}${text("news", address(c), 1160, 46, fit("news", address(c), 25, 620), "#fff", { anchor: "end" })}${out.join("")}<g transform="translate(820 74)"><clipPath id="p"><rect width="380" height="556"/></clipPath><g clip-path="url(#p)">${halftone(c.months, 380, 556, c.usd)}</g></g>`, "#f4f4f1");
 }
 
-export const png = (svg: string) => new Resvg(svg, { font: { fontFiles: Object.values(FONTS).map(([f]) => A + f), loadSystemFonts: false, defaultFontFamily: "ArchivoSix" }, fitTo: { mode: "original" } }).render().asPng();
+export const png = async (svg: string) => (await renderAsync(svg, { font: { fontFiles: Object.values(FONTS).map(([f]) => A + f), loadSystemFonts: false, defaultFontFamily: "ArchivoSix" }, fitTo: { mode: "original" } })).asPng();
 
 // A README badge in the usual flat style. The widths follow Verdana at 11px, which is what badges are drawn in.
 const V: Record<string, number> = { " ": 3.9, $: 7, ".": 3.6, ",": 3.6, K: 7.6, M: 8.6, A: 7.5, I: 4.2 };

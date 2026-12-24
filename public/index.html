@@ -28,6 +28,7 @@
         <div class="field"><input id="q" name="q" type="text" list="repos" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/repo or a link"><button type="submit" id="go">Stack it</button></div>
         <datalist id="repos"></datalist>
         <p id="status" role="status" aria-live="polite"></p>
+        <p class="fine">We copy its public history, read it, and delete the copy. None of its code is run.</p>
       </form>
       <p class="acts" id="acts" hidden><a class="btn" href="#share">Post this pile</a><button type="button" class="btn" id="all">Back to all repos</button></p>
       <p class="fine" id="fine"></p>
@@ -63,7 +64,7 @@
     </div>
     <div class="cols" aria-hidden="true"><span></span><span>Repo</span><span></span><span class="r">Height in $1 bills</span><span class="r">Estimated cost</span><span class="r">Agent commits</span><span class="r">Rank by stars</span></div>
     <ol id="rows"></ol>
-    <p id="none" hidden>No repo here matches. Paste it at the top of the page to add it.</p>
+    <p id="none" hidden>No repo here matches. Paste it at the top of the page to see its bill.</p>
     <button type="button" class="btn" id="more">Show 50 more</button>
   </section>
 

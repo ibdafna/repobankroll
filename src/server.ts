@@ -4,23 +4,26 @@ import { FAMILIES, model, LIKELY } from "./estimate";
 import { SITE, HEADLINES, cardSvg, frontSvg, homeSvg, badgeSvg, png } from "./card";
 import { short, long, height, compare, num } from "../public/stack.js";
 import { findLikely } from "./unmarked";
+import { TooBig } from "./limits";
 import { gzipSync } from "bun";
 
-type Job = { repo: string; state: "waiting" | "copying" | "reading" | "pricing" | "done" | "failed"; commits?: number; error?: string; checking?: boolean }; // checking: there is a figure, and branch names may still raise it
-const jobs = new Map<string, Job>(), queue: Job[] = [], WORKERS = +(process.env.SCAN_WORKERS ?? 3), LATER = 25;
+type Job = { repo: string; state: "waiting" | "copying" | "reading" | "pricing" | "done" | "failed"; commits?: number; error?: string; checking?: boolean; ip?: string }; // checking: there is a figure, and branch names may still raise it
+const jobs = new Map<string, Job>(), queue: Job[] = [], WORKERS = +(process.env.SCAN_WORKERS ?? 2), LATER = 10;
+const OPEN = process.env.SCANS !== "off", HOURLY = +(process.env.SCANS_PER_HOUR ?? 1500); // SCANS=off stops new scans and leaves the rest of the site up
 let running = 0, checking = 0;
 const auth = process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {};
 // A repo that moved keeps answering at its old name, but search refuses it, and one repo must not be ranked twice.
 async function realName(repo: string): Promise<string | null> {
   const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { "User-Agent": "repobankroll", ...auth }, signal: AbortSignal.timeout(5000) }).catch(() => null);
   if (r?.status === 404) return null;
-  return r?.ok ? (((await r.json().catch(() => null)) as any)?.full_name ?? repo) : repo;
+  const d = r?.ok ? ((await r.json().catch(() => null)) as any) : null;
+  return d?.private ? null : d?.full_name ?? repo;
 }
 async function pump() {
   while (running < WORKERS && queue.length) {
     const job = queue.shift()!; running++;
     let held = true; const free = () => { if (held) { held = false; running--; pump(); } };
-    const store = async (raw: NonNullable<Awaited<ReturnType<typeof scan>>>) => { await addScan(raw); html = null; shells.clear(); cards.clear(); };
+    const store = async (raw: NonNullable<Awaited<ReturnType<typeof scan>>>) => { if (await addScan(raw)) { html = null; shells.clear(); cards.clear(); } else for (const m of [shells, cards]) for (const k of m.keys()) if (k.toLowerCase().includes(raw.repo.toLowerCase())) m.delete(k); };
     (async () => {
       let shown = false;
       try {
@@ -28,7 +31,7 @@ async function pump() {
         const name = await realName(job.repo), gone = "GitHub has no public repo with that name.";
         if (!name) { job.state = "failed"; job.error = gone; return; }
         job.repo = name;
-        const e = getEntry(name); if (e && Date.now() - +new Date(e.scannedAt) < 86400_000) { job.state = "done"; return; }
+        const e = getEntry(name); if (e && fresh(e)) { job.state = "done"; return; }
         let one: unknown;
         const raw = await scan(name, (state, commits) => { if (!shown) { job.state = state; job.commits = commits; } }, undefined, async (r) => {
           await store(r); one = r; shown = true; job.checking = checking < LATER; job.state = "done"; free();
@@ -37,23 +40,38 @@ async function pump() {
         }, findLikely);
         if (!raw) { job.state = "failed"; job.error = gone; return; }
         if (raw !== one) await store(raw);
-      } catch (e) { console.error(job.repo, e); if (!shown) { job.state = "failed"; job.error = "The scan did not finish. Very large repos can run out of time. Try again later."; } }
-      finally { if (job.checking) checking--; job.checking = false; free(); }
+      } catch (e) { console.error(job.repo, e); if (!shown) { job.state = "failed"; job.error = e instanceof TooBig ? "That repo is too big to scan here." : "The scan did not finish. Very large repos can run out of time. Try again later."; } }
+      finally { if (job.checking) checking--; job.checking = false; free(); setTimeout(() => { for (const [k, j] of jobs) if (j === job) jobs.delete(k); }, 3600_000).unref(); }
     })();
   }
 }
 const PROXY_HEADER = ({ fly: "fly-client-ip", cloudflare: "cf-connecting-ip" } as Record<string, string>)[process.env.TRUST_PROXY ?? ""]; // TRUST_PROXY=fly or cloudflare
-const recent = new Map<string, number[]>(); // address -> times of its scans in the last hour
-function allowed(ip: string) {
-  const now = Date.now(), t = (recent.get(ip) ?? []).filter((x) => now - x < 3600_000);
-  if (t.length >= 10) return false;
-  recent.set(ip, [...t, now]); return true;
+// How often something may happen in a window of time, for each address. Old entries are swept, so a flood of addresses can't fill memory.
+function limiter(max: number, ms: number) {
+  const seen = new Map<string, { n: number; from: number }>();
+  setInterval(() => { for (const [k, v] of seen) if (Date.now() - v.from >= ms) seen.delete(k); }, Math.min(ms, 300_000)).unref();
+  return (k: string) => { const now = Date.now(), v = seen.get(k); if (!v || now - v.from >= ms) { seen.set(k, { n: 1, from: now }); return true; } return ++v.n <= max; };
+}
+const mayScan = limiter(10, 3600_000), anyoneMayScan = limiter(HOURLY, 3600_000), mayDraw = limiter(120, 60_000);
+// Trust only the header the proxy in front sets: a visitor can send any header, and a forged one would dodge the limits.
+// One home or server usually holds a whole /64 of IPv6 addresses, so those count as one.
+export function addressOf(ip: string) {
+  if (!ip.includes(":") || ip.startsWith("::ffff:")) return ip;
+  const [a, b] = ip.split("::"), left = a ? a.split(":") : [], right = b ? b.split(":") : [];
+  return [...left, ...(b === undefined ? [] : Array(Math.max(0, 8 - left.length - right.length)).fill("0")), ...right].slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":");
+}
+const fresh = (e: { added: boolean; scannedAt: string }) => !e.added || Date.now() - +new Date(e.scannedAt) < 86400_000; // we scan the ranked repos ourselves
+// Images are drawn off the main thread, two at a time, and only for repos we have a figure for.
+let drawing = 0; const line: (() => void)[] = [];
+async function draw(svg: () => string) {
+  if (drawing >= 2) { if (line.length >= 60) return null; await new Promise<void>((r) => line.push(r)); } else drawing++;
+  try { return await png(svg()); } finally { const n = line.shift(); if (n) n(); else drawing--; }
 }
 
 const pub = new URL("../public/", import.meta.url).pathname;
 let html: string | null = null;
 const shells = new Map<string, Uint8Array>(), cards = new Map<string, Uint8Array>(); // per repo page heads and share images, cleared when the ranking changes
-const remember = <T>(m: Map<string, T>, k: string, v: T) => { if (m.size > 400) m.delete(m.keys().next().value!); m.set(k, v); return v; };
+const remember = <T>(m: Map<string, T>, k: string, v: T) => { if (m.size > 600) m.delete(m.keys().next().value!); m.set(k, v); return v; };
 const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 // What a social site shows when someone posts a link: title, line and picture, for the home page or one repo.
 // `front` is the headline to show when someone posts the front page instead of the pile of bills. It has its own address, so sites keep the two apart.
@@ -62,7 +80,7 @@ function meta(origin: string, repo?: string, front?: number) {
   const title = e ? (e.usd > 0 ? `${e.repo}: an estimated ${short(e.usd)} in AI tokens` : `${e.repo}: $0 in AI tokens`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: what your favorite repos cost in AI tokens`;
   const pile = (usd: number) => `Stacked in $1 bills, that's ${height(usd)}${usd >= 15 ? " high" : ""}. ${compare(usd)}.`;
   const line = e
-    ? e.usd > 0 ? `${pile(e.usd)} Number ${num(e.rank)} of ${num(all.length)} repos. What did yours cost?` : `No commit since January 2025 looks like an AI agent's work. What did yours cost?`
+    ? e.usd > 0 ? `${pile(e.usd)} ${!e.added ? `Number ${num(e.rank)} of ${num(all.length)} repos. ` : e.rank <= all.length ? `That would be number ${num(e.rank)} among GitHub's top ${num(all.length)}. ` : ""}What did yours cost?` : `No commit since January 2025 looks like an AI agent's work. What did yours cost?`
     : `Paste any public GitHub repo to see what its AI agents cost, stacked in $1 bills.`;
   const img = origin + (e ? (front ? `/front/${e.repo}.png?h=${front}&v=${Math.round(e.usd)}` : `/card/${e.repo}.png?v=${Math.round(e.usd)}`) : "/card.png?v=" + Math.round(all.reduce((x, y) => x + y.usd, 0)));
   const alt = e ? (front ? `A newspaper front page about ${e.repo}'s AI bill` : `${e.repo}'s AI bill as a pile of $1 bills: ${height(e.usd)}. ${compare(e.usd)}.`) : title;
@@ -95,13 +113,16 @@ const server = Bun.serve({
   port: +(process.env.PORT ?? 3000), hostname: process.env.HOST ?? "0.0.0.0",
   async fetch(req, srv) {
     const url = new URL(req.url), path = url.pathname;
-    const HTML = { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin" };
+    const HTML = { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
+    const ip = addressOf((PROXY_HEADER && req.headers.get(PROXY_HEADER)) || srv.requestIP(req)?.address || ""), busy = (s: number) => new Response("Too many requests. Try again in a minute.", { status: s, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
     if (path === "/") return new Response((await shell(originOf(req, url))) as any, { headers: HTML });
     // The images social sites show, and the README badge. All follow the latest scan.
     const PNG = { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" }, host = originOf(req, url).replace(/^https?:\/\//, "");
     if (path === "/card.png") {
       const all = getRanked(), key = "|home|" + host;
-      return new Response((cards.get(key) ?? remember(cards, key, png(homeSvg({ total: all.reduce((a, e) => a + e.usd, 0), repos: all.length, host })))) as any, { headers: PNG });
+      const img = cards.get(key) ?? (await draw(() => homeSvg({ total: all.reduce((a, e) => a + e.usd, 0), repos: all.length, host })));
+      return img ? new Response(remember(cards, key, img) as any, { headers: PNG }) : busy(503);
     }
     const c = path.match(/^\/(card|front|badge)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})\.(png|svg)$/);
     if (c && c[3] !== "." && c[3] !== ".." && (c[1] === "badge") === (c[4] === "svg")) {
@@ -109,8 +130,10 @@ const server = Bun.serve({
       if (c[1] === "badge") return new Response(badgeSvg(e ? e.usd : null), { headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600, s-maxage=3600" } });
       if (!e) return new Response("Not scanned yet", { status: 404 });
       const h = c[1] === "front" ? headlineOf(url.searchParams.get("h")) ?? 1 : 0, key = `${e.repo}|${h}|${host}`;
-      const card = { repo: e.repo, usd: e.usd, rank: e.rank, of: getRanked().length, host, months: e.months.map((m) => m.reduce((a, b) => a + b, 0)) };
-      return new Response((cards.get(key) ?? remember(cards, key, png(h ? frontSvg(card, h - 1) : cardSvg(card)))) as any, { headers: PNG });
+      const card = { repo: e.repo, usd: e.usd, rank: e.rank, of: getRanked().length, pasted: e.added, host, months: e.months.map((m) => m.reduce((a, b) => a + b, 0)) };
+      if (!cards.has(key) && !mayDraw(ip)) return busy(429);
+      const img = cards.get(key) ?? (await draw(() => (h ? frontSvg(card, h - 1) : cardSvg(card))));
+      return img ? new Response(remember(cards, key, img) as any, { headers: PNG }) : busy(503);
     }
     if (/^\/(app\.js|stack\.js|style\.css|favicon\.svg|fonts\/[\w-]+\.woff2)$/.test(path)) { const f = Bun.file(pub + path.slice(1)); if (await f.exists()) return new Response(f, { headers: { "Cache-Control": path.startsWith("/fonts") ? "public, max-age=31536000, immutable" : "no-cache" } }); }
     const m = path.match(/^\/api\/(repo|scan)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})$/);
@@ -118,17 +141,20 @@ const server = Bun.serve({
       const repo = `${m[2]}/${m[3]}`, key = repo.toLowerCase();
       if (m[1] === "repo") { const e = getEntry(repo); return e ? json(e) : json({ error: "Not scanned yet." }, 404); }
       const job = jobs.get(key);
-      if (req.method === "GET") return job ? json({ ...job, ahead: queue.indexOf(job) + 1 }) : json({ error: "No scan has been asked for." }, 404);
+      if (req.method === "GET") return job ? json({ ...job, ip: undefined, ahead: queue.indexOf(job) + 1 }) : json({ error: "No scan has been asked for." }, 404);
       if (req.method === "POST") {
+        // Another site could make its visitors' browsers ask for scans, each from an address of its own.
+        if (!["same-origin", "none", null].includes(req.headers.get("sec-fetch-site"))) return json({ error: "Scans start on this site only." }, 403);
         const known = getEntry(repo);
-        if (known && Date.now() - +new Date(known.scannedAt) < 86400_000) return json({ repo: known.repo, state: "done" });
-        if (job && !["done", "failed"].includes(job.state)) return json(job);
+        if (known && fresh(known)) return json({ repo: known.repo, state: "done" });
+        if (job && !["done", "failed"].includes(job.state)) return json({ ...job, ip: undefined });
+        if (!OPEN) return json({ error: "New scans are paused for now. Every repo already scanned still works." }, 503);
         if (queue.length >= 200) return json({ error: "Many scans are waiting. Try again in a few minutes." }, 503);
-        // Trust only the header the proxy in front sets: a visitor can send any header, and a forged one would dodge the limit.
-        const ip = (PROXY_HEADER && req.headers.get(PROXY_HEADER)) || srv.requestIP(req)?.address || "";
-        if (!allowed(ip)) return json({ error: "That is ten scans in an hour. Try again later." }, 429);
-        const j: Job = { repo: known?.repo ?? repo, state: "waiting" }; jobs.set(key, j); queue.push(j); pump();
-        return json(j, 202);
+        if ([...jobs.values()].filter((j) => j.ip === ip && !["done", "failed"].includes(j.state)).length >= 2) return json({ error: "Two of your scans are still running. Try again when one is done." }, 429);
+        if (!mayScan(ip)) return json({ error: "That is ten scans in an hour. Try again later." }, 429);
+        if (!anyoneMayScan("all")) return json({ error: "Many people are scanning right now. Try again in a few minutes." }, 503);
+        const j: Job = { repo: known?.repo ?? repo, state: "waiting", ip }; jobs.set(key, j); queue.push(j); pump();
+        return json({ ...j, ip: undefined }, 202);
       }
     }
     // A repo's own address, such as /openclaw/openclaw: the page opens on that repo, and posting the link shows its card.

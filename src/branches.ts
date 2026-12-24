@@ -13,7 +13,7 @@ async function ask(q: string, page: number): Promise<{ total_count: number; item
     const d: any = r?.ok ? await r.json().catch(() => null) : null;
     if (process.env.TRACE) console.log(new Date().toISOString().slice(11, 19), r?.status, d?.total_count, d?.incomplete_results, d?.items?.length, q.slice(-60), page);
     if (d && !d.incomplete_results) return d;
-    if (r && [404, 422].includes(r.status)) throw new Error(`GitHub search refused: ${r.status} ${q.slice(0, 80)}`); // asking again won't help
+    if (r && [401, 404, 422].includes(r.status)) throw new Error(`GitHub search refused: ${r.status} ${q.slice(0, 80)}`); // asking again won't help
     if (tries >= 12) throw new Error(`GitHub search failed: ${r?.status} ${q.slice(0, 80)}`);
     const h = (k: string) => +(r?.headers.get(k) ?? 0); // others may share this address and its allowance
     await Bun.sleep(h("retry-after") * 1000 || (h("x-ratelimit-remaining") === 0 && Math.max(2000, h("x-ratelimit-reset") * 1000 - Date.now() + 1500)) || 60_000);

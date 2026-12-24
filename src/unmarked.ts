@@ -2,7 +2,7 @@
 // from the full method; this is the same method with only the classifier that runs here, so it costs nothing and sends nothing out.
 // research/classify/free.py trains it, checks it and writes data/classifier.json. It never says which commit is an agent's.
 import { detect } from "./detect";
-import { isGenerated, run } from "./git";
+import { isGenerated, run, each } from "./git";
 import { model, sizeFactor, type Likely } from "./estimate";
 import { DATA, type RawScan } from "./scan";
 import { clean } from "./clean";
@@ -32,23 +32,21 @@ export async function score(r: Sampled): Promise<number> {
   return k.c.bias + words(m, k.message, true) + words(r.diff, k.diff, false) + num.reduce((a, x, i) => a + ((x - k.c.num.mean[i]) / k.c.num.sd[i]) * k.c.num.coef[i], 0);
 }
 
-const env = { PATH: process.env.PATH!, HOME: "/nonexistent", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C.UTF-8" };
-async function git(dir: string, args: string[], stdin?: string) { // never fetches a missing file one at a time, nor needs .gitattributes (hence the empty tree)
-  const p = Bun.spawn(["git", "-C", dir, "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-c", "core.quotePath=false", ...args], { stdin: stdin ? new Blob([stdin]) : "ignore", stdout: "pipe", stderr: "ignore", env, timeout: 60_000 });
-  const out = await new Response(p.stdout).text(); return { code: await p.exited, out };
-}
+// Never fetches a missing file one at a time, nor needs .gitattributes (hence the empty tree). A patch too long to be worth reading is skipped.
+const git = (dir: string, args: string[], stdin?: string) => run(["git", "-C", dir, "-c", "core.quotePath=false", ...args], { stdin, timeout: 60_000, max: 64e6, env: { GIT_NO_LAZY_FETCH: "1", GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" } });
 // A random sample of the unmarked commits, read from the copy the scan already made. The same rules as research/classify/sample.ts.
 async function sample(dir: string, counted: Set<string>, per: number) {
-  const log = await run(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", "--since=2025-01-01", "--format=%x01%H%x02%cs%x02%an <%ae>%x02%B", "HEAD"], { timeout: 120_000 });
   const edge = new Set(existsSync(dir + "/shallow") ? readFileSync(dir + "/shallow", "utf8").split("\n") : []); // these have no parent here, so git would show the whole project as their change
-  const pick: { sha: string; date: string; body: string }[] = [];
-  for (const rec of log.out.split("\x01").slice(1)) {
+  let pick: { sha: string; date: string; body: string }[] = [], unmarked = 0;
+  // A commit's id is random, so the first ones by id are a fair sample, and the next scan of this repo picks nearly the same.
+  const trim = () => { pick = pick.sort((a, b) => (a.sha < b.sha ? -1 : 1)).slice(0, per); };
+  await each(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", "--since=2025-01-01", "--format=%x01%H%x02%cs%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
     const [sha, date, author, ...rest] = rec.split("\x02"), body = rest.join("\x02");
-    if (author === undefined || edge.has(sha) || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) continue;
-    pick.push({ sha, date, body });
-  }
-  pick.sort((a, b) => (a.sha < b.sha ? -1 : 1)); // a commit's id is random, so the first ones are a fair sample, and the next scan of this repo picks nearly the same
-  const chosen = pick.slice(0, per), got: Sampled[] = []; if (!chosen.length) return { of: 0, got };
+    if (author === undefined || edge.has(sha) || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) return;
+    unmarked++; pick.push({ sha, date, body: body.slice(0, 20_000) }); if (pick.length > per + 1000) trim();
+  });
+  trim();
+  const chosen = pick, got: Sampled[] = []; if (!chosen.length) return { of: 0, got };
   const raw = await git(dir, ["log", "--no-mailmap", "--no-walk=unsorted", "--stdin", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H"], chosen.map((x) => x.sha).join("\n") + "\n");
   if (raw.code) throw new Error("the sample could not be listed");
   const blobs = new Set<string>(), paths = new Map<string, string[]>();
@@ -68,7 +66,7 @@ async function sample(dir: string, counted: Set<string>, per: number) {
     seen++; got.push({ message: clean(x.body).slice(0, 2000), diff, files: files.slice(0, 40), lines: files.reduce((a, f) => a + (f[1] as number) + (f[2] as number), 0), date: x.date.slice(0, 7), squash: /\(#\d+\)\s*$/.test(x.body.split("\n", 1)[0]) });
   };
   for (let i = 0; i < chosen.length; i += 6) await Promise.all(chosen.slice(i, i + 6).map(one));
-  return { of: (pick.length * got.length) / Math.max(1, seen), got }; // commits with real files in them
+  return { of: (unmarked * got.length) / Math.max(1, seen), got }; // commits with real files in them
 }
 
 const group = (lines: number) => (lines < 10 ? 0 : lines < 60 ? 1 : lines < 300 ? 2 : 3), clip = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
