@@ -14,7 +14,7 @@ Run `bun install` first. Git is needed too. Settings are environment variables, 
 | `PORT`, `HOST` | Where to listen. 3000 and 0.0.0.0 by default |
 | `DATA_DIR` | Where the results of visitors' scans are kept, in `pasted`. `data` by default. Put it on a disk that lasts |
 | `WORK_DIR` | Where repos are copied during a scan. `/tmp` by default. Large repos need several GB |
-| `GITHUB_TOKEN` | Reads star counts and pull request branch names past GitHub's anonymous limit (10 searches a minute, shared by everyone on the same address). Needed in production |
+| `GITHUB_TOKEN` | Reads star counts, and the branch names of pull requests before the first figure instead of minutes after it. It needs to read public repos only. Needed in production |
 | `SCAN_USER` | The user git runs as. The Dockerfile sets `scan`, who can write only to `WORK_DIR` and can't read the server's keys. Needs the server to start as root |
 | `SCANS` | `off` stops new scans and leaves everything else up |
 | `SCAN_WORKERS`, `SCANS_PER_HOUR` | Scans at once (2) and from everyone together in an hour (1,500) |

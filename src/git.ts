@@ -59,9 +59,10 @@ const prOf = (s: string) => +(s.match(/\(#(\d+)\)\s*$/)?.[1] ?? s.match(/^(?:Mer
 
 type Raw = { sha: string; parents: string[]; date: string; bot: boolean; app: boolean; subject: string; pr: number | null; branchTool: string | null; det: ReturnType<typeof detect>; key: string | null; title?: string };
 
+type Pulls = Record<number, string>;
 // Someone is watching a visitor's scan: `found` says how many commits there are and how many an agent signed, then `sized` hands over the signed ones as their sizes are known.
 export type Watch = { found?: (commits: number, signed: number) => void; sized?: (batch: AgentCommit[]) => void };
-export async function readHistory(dir: string, withSizes = true, watch: Watch = {}, pulls: Record<number, string> = {}): Promise<History> {
+export async function readHistory(dir: string, withSizes = true, watch: Watch = {}, pulls: Pulls | ((prs: number[]) => Promise<Pulls>) = {}): Promise<History> { // pulls: the tool behind a pull request, by its branch name. Or how to look that up for the ones that matter
   const all = new Map<string, Raw>();
   const order: Raw[] = [];
   const log = await each(["git", "-C", dir, "-c", "core.quotePath=false", "log", "--no-mailmap", "--date=short", "--format=%x01%H%x02%P%x02%cd%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
@@ -96,6 +97,7 @@ export async function readHistory(dir: string, withSizes = true, watch: Watch = 
     }
   }
   const shallow = existsSync(dir + "/shallow") ? new Set(readFileSync(dir + "/shallow", "utf8").split("\n")) : new Set<string>();
+  const by = typeof pulls !== "function" ? pulls : await pulls([...new Set(order.flatMap((c) => (c.pr && !c.det && !c.branchTool && !c.app && c.parents.length < 2 ? [c.pr] : [])))]);
   const out: AgentCommit[] = [];
   let total = 0, bots = 0, stated = 0;
   const dup = new Set<string>();
@@ -105,7 +107,7 @@ export async function readHistory(dir: string, withSizes = true, watch: Watch = 
     if (c.bot) bots++;
     if (/^Revert "/.test(c.subject)) continue;
     let det = c.det;
-    c.branchTool ??= (c.pr && pulls[c.pr]) || null; // a squashed pull request: git lost the branch name, GitHub kept it
+    c.branchTool ??= (c.pr && by[c.pr]) || null; // a squashed pull request: git lost the branch name, GitHub kept it
     if (!det && c.branchTool && !c.app) det = { marks: [{ tool: c.branchTool, model: null }], evidence: "branch", effort: null };
     if (!det) continue;
     // The same change cherry-picked or rebased twice is counted once.
@@ -116,7 +118,7 @@ export async function readHistory(dir: string, withSizes = true, watch: Watch = 
   }
   watch.found?.(order.length, out.length);
   if (withSizes && out.length) {
-    const by = new Map(out.map((c) => [c.sha, c]));
+    const byId = new Map(out.map((c) => [c.sha, c]));
     const show = (onRecord: (rec: string) => void, shas: string[], ...rest: string[]) => each(["git", "-C", dir, "-c", "core.quotePath=false", "-c", "diff.renameLimit=200", "log", "--no-walk=unsorted", "--stdin", "--no-mailmap", ...rest], onRecord, { stdin: shas.join("\n") + "\n" });
     // The clone has no file contents yet. List the versions these commits touched and fetch exactly those, in bulk.
     // One pull request's commits are priced as one change, so they stay together, and a batch can be priced by itself.
@@ -144,7 +146,7 @@ export async function readHistory(dir: string, withSizes = true, watch: Watch = 
     };
     // Only the mixed commits need git to leave files out, so only they pay for the patterns; four at once.
     const size = (rec: string) => {
-      const rows = rec.split("\n"), c = by.get(rows[0]); if (!c) return;
+      const rows = rec.split("\n"), c = byId.get(rows[0]); if (!c) return;
       for (const r of rows.slice(1)) {
         const [a, d, f] = r.split("\t");
         if (!f || a === "-") continue;

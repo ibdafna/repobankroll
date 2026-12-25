@@ -1,6 +1,6 @@
 // Clone, read, delete. The caller keeps what it needs. The raw record keeps what each commit showed; prices and estimates are applied later.
 import { clone, readHistory, countFiles, type AgentCommit, type Watch } from "./git";
-import { anyPulls, pullsWith, PREFIXES, type Pulls } from "./branches";
+import { anyPulls, branchesOf, pullsWith, PREFIXES, type Pulls } from "./branches";
 import type { Likely } from "./estimate";
 import { guarded, check, more as extend } from "./limits";
 import { rm } from "node:fs/promises";
@@ -23,8 +23,8 @@ export function readSaved<T>(from: string): T | null {
 
 // What a watched scan says as it goes. share: how far a stage is, 0 to 1. sized: signed commits whose size is now known, with what pricing them needs.
 export type Progress = { copying?: (share: number) => void; found?: Watch["found"]; sized?: (batch: AgentCommit[], repo: Pick<RawScan, "repo" | "files">) => void; checking?: (share: number) => void };
-// A visitor sees a figure as soon as the history is read: `first` gets that scan. Branch names come from GitHub's search, which allows
-// only a few questions a minute, so they are read after that, and the scan returned at the end includes them. `first` returns false to skip them.
+// A visitor sees a figure as soon as the history is read: `first` gets that scan. Branch names are part of it when GitHub gives them the quick way. If not,
+// they come from its search, which allows only a few questions a minute, so they are read after that, and the scan returned at the end includes them. `first` returns false to skip them.
 // A visitor's scan, the kind with `first`, is held to the limits in limits.ts.
 export async function scan(repo: string, on: Progress = {}, known?: Record<number, string>, first?: (raw: RawScan) => Promise<boolean>, unmarked?: (dir: string, raw: RawScan, on?: (share: number) => void) => Promise<Likely | null | undefined>, about?: About): Promise<RawScan | null> {
   const disk = process.env.WORK_DIR ?? "/tmp", dir = `${disk}/scan-${crypto.randomUUID()}`;
@@ -32,7 +32,9 @@ export async function scan(repo: string, on: Progress = {}, known?: Record<numbe
     const got = await clone(repo, dir, on.copying);
     if (got === "missing") return null;
     const files = got === "ok" ? await countFiles(dir) : undefined;
-    const read = async (pulls?: Record<number, string>, more = false) => { // more: there is another look to come
+    let more = false; // whether branch names are still to come, from search
+    const quick = async (prs: number[]) => { const b = await branchesOf(repo, prs); more = !b; return b ?? {}; };
+    const read = async (pulls?: Record<number, string> | typeof quick) => {
       const h = got === "quiet" ? { commits: [], total: 0, bots: 0, stated: 0, titles: {} } : await readHistory(dir, true, { found: on.found, sized: on.sized && ((batch) => on.sized!(batch, { repo, files })) }, pulls);
       on.checking?.(0);
       const raw: RawScan = { repo, scannedAt: new Date().toISOString(), ...h, ...(files ? { files } : {}), ...(about ? { about } : {}), ...(more ? { pending: true } : {}) };
@@ -47,11 +49,12 @@ export async function scan(repo: string, on: Progress = {}, known?: Record<numbe
     };
     if (known || got === "quiet") { const raw = await read(known); await first?.(raw); return raw; }
     if (!first) return await read(await branches());
-    const raw = await read(undefined, true);
+    const raw = await read(quick);
+    if (!more) { await first(raw); return raw; }
     on = {}; // there is a figure, so nobody is watching the second look
     if (!(await first(raw))) return raw;
     extend(20); // waiting for GitHub's search takes minutes and costs nothing here
-    const pulls = await branches();
+    const pulls = await branches(); more = false;
     if (pulls) return await read(pulls);
     const { pending, ...same } = raw; return same;
   };

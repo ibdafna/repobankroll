@@ -6,6 +6,24 @@ const API = "https://api.github.com/search/issues", GAP = process.env.GITHUB_TOK
 export const PREFIXES = ["codex/", "claude/", "cursor/", "copilot/", "devin/"];
 export type Pulls = Record<string, Record<number, string>>; // repo in lower case -> pull request -> tool
 
+// The quick way, which needs a key: ask for exactly the pull requests a repo's unmarked commits name, 100 at a time and four at once. It takes a
+// second or two where search takes minutes, so it is done before a visitor sees a figure. null: not possible now, so search has to do it after all.
+export async function branchesOf(repo: string, prs: number[]): Promise<Record<number, string> | null> {
+  if (!process.env.GITHUB_TOKEN || prs.length > 20_000) return null;
+  const [owner, name] = repo.split("/"), parts = Array.from({ length: Math.ceil(prs.length / 100) }, (_, i) => prs.slice(i * 100, i * 100 + 100)), out: Record<number, string> = {}; let failed = "";
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let part; !failed && (part = parts.shift()); ) {
+      const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${part.map((n) => `p${n}:pullRequest(number:${n}){headRefName merged}`).join(" ")}}}`;
+      const r = await fetch("https://api.github.com/graphql", { method: "POST", headers: { "User-Agent": "repobankroll", "Content-Type": "application/json", Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }, body: JSON.stringify({ query, variables: { owner, name } }), signal: AbortSignal.timeout(15_000) }).catch((e) => { failed = String(e); return null; });
+      const d: any = await r?.json().catch(() => null), got = d?.data?.repository; // a number that is an issue comes back as null, beside an error we can ignore
+      if (!got) { failed ||= `${r?.status} ${d?.message ?? d?.errors?.[0]?.message ?? ""}`; return; }
+      for (const n of part) { const p = got["p" + n], tool = p?.merged && toolOfBranchName(p.headRefName); if (tool) out[n] = tool; }
+    }
+  }));
+  check(); if (failed) console.log(repo, "branch names not read the quick way:", failed.slice(0, 200));
+  return failed ? null : out;
+}
+
 let next = 0;
 async function ask(q: string, page: number): Promise<{ total_count: number; items: { number: number; repository_url: string; created_at: string }[] }> {
   for (let tries = 0; ; tries++) {

@@ -62,7 +62,7 @@ function pump() {
           sized: (batch, r) => { job.priced! += batch.length; job.usd! += runningUsd(r, batch); },
           checking: (x) => { job.state = "checking"; job.share = x; },
         }, undefined, async (r) => {
-          await store(r); one = r; shown = true; job.recheck = rechecks < LATER; job.state = "done";
+          await store(r); one = r; shown = true; job.recheck = !!r.pending && rechecks < LATER; job.state = "done";
           if (job.commits) pace = Math.min(5, Math.max(0.3, pace * 0.8 + 0.2 * ((Date.now() - job.began!) / 1000 / usual(job.commits))));
           free();
           if (job.recheck) rechecks++;
@@ -157,6 +157,16 @@ const json = (d: unknown, status = 200) => Response.json(d, { status, headers: {
 
 // Pages are kept zipped. The few visitors that can't read that, mostly small preview bots, get them plain.
 const html200 = (req: Request, b: Uint8Array, h: Record<string, string>) => { if (/\bgzip\b|\*/.test(req.headers.get("accept-encoding") ?? "")) return new Response(b as any, { headers: h }); const { "Content-Encoding": _, ...plain } = h; return new Response(gunzipSync(b as any) as any, { headers: plain }); };
+// The page's own files, kept in memory: a busy or cold disk must not hold up a visitor.
+const FILES = new Map<string, { body: Uint8Array; type: string }>();
+for (const n of new Bun.Glob("**/*.{js,css,svg,woff2}").scanSync(pub)) { const f = Bun.file(pub + n); FILES.set("/" + n, { body: await f.bytes(), type: f.type }); }
+// If the site ever stands still, the log says for how long, what was going on, and whether it was computing, waiting for the disk, or not being run at all.
+let tick = performance.now(), used = process.resourceUsage();
+setInterval(() => {
+  const now = performance.now(), late = now - tick - 250, u = process.resourceUsage();
+  if (late > 700) console.warn(`stood still ${(late / 1000).toFixed(1)}s: ${((u.userCPUTime + u.systemCPUTime - used.userCPUTime - used.systemCPUTime) / 1e6).toFixed(1)}s computing, ${u.majorPageFault - used.majorPageFault} reads from disk to memory, ${u.involuntaryContextSwitches - used.involuntaryContextSwitches} times put aside; ${[...jobs.values()].filter((j) => !over(j) || j.recheck).map((j) => `${j.repo} ${j.state}${j.recheck ? ", second look" : ""}`).join("; ") || "no scans"}`);
+  tick = now; used = u;
+}, 250).unref();
 // The first use of git and of the classifier reads them from a cold disk. That happens here, before anyone is waiting.
 if (OPEN) { const g = await run(["git", "version"]); if (g.code) console.error("git doesn't start:", g.err); await classifier(); }
 
@@ -188,7 +198,7 @@ const server = Bun.serve({
       const img = await image(key, () => (h ? frontSvg(card, h - 1) : cardSvg(card)));
       return img ? new Response(img as any, { headers: PNG }) : busy(503);
     }
-    if (/^\/(app\.js|stack\.js|style\.css|favicon\.svg|fonts\/[\w-]+\.woff2)$/.test(path)) { const f = Bun.file(pub + path.slice(1)); if (await f.exists()) return new Response(f, { headers: { "Cache-Control": path.startsWith("/fonts") ? "public, max-age=31536000, immutable" : "no-cache" } }); }
+    const f = FILES.get(path); if (f) { return new Response(f.body as any, { headers: { "Content-Type": f.type, "Cache-Control": path.startsWith("/fonts") ? "public, max-age=31536000, immutable" : "no-cache" } }); }
     if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /api/\n"); // search engines run a page's code, and must not start scans
     const m = path.match(/^\/api\/(repo|scan)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})$/);
     if (m && m[3] !== "." && m[3] !== "..") {
