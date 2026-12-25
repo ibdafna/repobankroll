@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { $ } from "bun";
 import { readHistory } from "../src/git";
-import { estimate, FAMILIES, familyOf, tokensOf, tokensPerCommit } from "../src/estimate";
+import { estimate, runningUsd, FAMILIES, familyOf, tokensOf, tokensPerCommit } from "../src/estimate";
 
 // A small repo with every shape the scanner has to tell apart, cloned the way the scanner clones GitHub.
 async function fixture() {
@@ -35,9 +35,16 @@ test("reads signatures, pull requests and sizes from a partial clone", async () 
   expect(d.months.flat().reduce((a, b) => a + b)).toBeCloseTo(d.usd, 6);
   expect(d.prs.find((p) => p.pr === 9)?.commits).toBe(2);
 });
+test("a watched scan reads the same history, and its running figure ends at the marked total", async () => {
+  const dir = await fixture(), plain = await readHistory(dir), seen: string[] = []; let usd = 0, found: number[] = [];
+  const h = await readHistory(dir, true, { found: (...n) => (found = n), sized: (batch) => { seen.push(...batch.map((c) => c.sha)); usd += runningUsd({ repo: "a/b" }, batch); } });
+  expect(h).toEqual(plain); expect(found).toEqual([8, 4]);
+  expect(seen.sort()).toEqual(h.commits.map((c) => c.sha).sort());
+  expect(usd).toBeCloseTo(estimate({ repo: "a/b", scannedAt: "", ...h }).marked, 9);
+});
 test("a squashed pull request takes its branch's tool from GitHub, unless the commit already says more", async () => {
   const dir = await fixture(), unsigned = (await readHistory(dir)).commits.some((c) => c.pr === 8);
-  const h = await readHistory(dir, true, () => {}, { 7: "Codex", 8: "Codex" });
+  const h = await readHistory(dir, true, {}, { 7: "Codex", 8: "Codex" });
   const mark = (pr: number) => h.commits.find((c) => c.pr === pr)?.det;
   expect(unsigned).toBe(false);
   expect(mark(8)).toEqual({ marks: [{ tool: "Codex", model: null }], evidence: "branch", effort: null });

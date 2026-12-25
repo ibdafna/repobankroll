@@ -75,13 +75,13 @@ export const labels = (l, y, z, w = 600) => `<text text-anchor="middle" font-siz
 export const height = (u) => (u <= 0 ? "$0" : u < 15 ? Math.ceil(u) + (u > 1 ? " bills" : " bill") : tall(inch(u))); // a few bills are too thin to measure
 export const compare = (u) => (u > 0 ? match(u).say : "Not one bill to stack");
 
-// The wall behind the headline: the pile, what it is compared with, and the ruled heights. o: { W, H, x0, x1 (where things stand), room (the tallest anything gets), floor, sw (pile width), lab (label size), drop, edge, air }
+// The wall behind the headline: the pile, what it is compared with, and the ruled heights. o: { W, H, x0, x1 (where things stand), room (the tallest anything gets), floor, sw (pile width), lab (label size), drop, edge, air, pending (whose empty spot it is, while a scan has no bills yet) }
 export function wall(u, name, key, o) {
   const { W, H, x0, x1, room, lab } = o, y0 = H - o.floor, ih = inch(u), gap = lab < 16 ? 14 : 26, rl = Math.max(14, lab - 2), lw = (l) => Math.max(...l.map((t) => wide(600, lab, t)));
   const sw = u > 0 ? Math.min(o.sw, (x1 - x0 - gap - lw(match(u).t[1])) / 1.34) : o.sw, full = sw * 1.34; // a narrow wall gets a narrower pile, so the label beside it still fits
   if (u <= 0) { // nothing to stack: an empty wall, and someone to show how big it is
     const t = THINGS.find((x) => x[0] === "the average adult"), px = (room * .62) / t[2], x = x0 + (x1 - x0) * .62;
-    return svg(o, `${heights(room / px, px, y0, x0, W - o.edge, rl)}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${x.toFixed(1)} ${y0})">${t[4](t[2] * px)}${labels(t[1], lab + 7, lab)}</g><g transform="translate(${(x - (x1 - x0) * .42).toFixed(1)} ${y0})"><path d="M${-sw / 2} -4l${sw * .3} ${-sw * .13}h${sw}l${-sw * .3} ${sw * .13}z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="9 7"/>${labels(["No bills"], lab + 7, lab, 900)}</g>`, y0);
+    return svg(o, `${heights(room / px, px, y0, x0, W - o.edge, rl)}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${x.toFixed(1)} ${y0})">${t[4](t[2] * px)}${labels(t[1], lab + 7, lab)}</g><g transform="translate(${(x - (x1 - x0) * .42).toFixed(1)} ${y0})"><path d="M${-sw / 2} -4l${sw * .3} ${-sw * .13}h${sw}l${-sw * .3} ${sw * .13}z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="9 7"/>${labels([o.pending ?? "No bills"], lab + 7, lab, 900)}</g>`, y0);
   }
   // Stand the match next to the pile, plus the next thing down if it fits, and zoom the wall out until they all have room.
   const m = match(u), plan = (refs) => { let px = room / Math.max(ih, ...refs.map((x) => x.t[2] * x.n)); const need = () => full + refs.reduce((a, x) => a + gap + Math.max(lw(x.t[1]), x.t[2] * x.t[3] * px), 0); const least = full + refs.reduce((a, x) => a + gap + lw(x.t[1]), 0); while (need() > Math.max(x1 - x0, least + .5)) px *= .985; return { refs, px, need: need() }; };
@@ -94,7 +94,18 @@ export function wall(u, name, key, o) {
   const l = p.refs[0], lx = start + Math.max(lw(l.t[1]), l.t[2] * l.t[3] * px) / 2, lr = (l.t[2] * l.t[3] * px) / 2, lt = y0 - l.t[2] * l.n * px; let moved = null;
   const clear = ([a, b, z, t, k]) => { if (a > 0) return !marks.some((y) => Math.abs(y - top - b - 10) < 46) && [a, b, z, t, k]; const low = .47 * z; if (sx + a > lx + lr + 4 || top + b + low < lt - 4) return [a, b, z, t, k]; const up = lt - 8 - low - top; return top + up - z * .4 > 4 && !moved && (moved = [a, up, z, t, k]); };
   const air = ih * px > 200 ? o.air.map(clear).filter((b) => b && (!moved || b === moved || b[0] > 0)).map(([a, b, z, t, k], i) => `<g${o.drop ? ` class="flutter" style="animation-delay:${900 + i * 180}ms"` : ""}>${loose((sx + a).toFixed(1), Math.max(14, top + b).toFixed(1), z, t, k)}</g>`).join("") : "";
-  return svg(o, `${heights(room / px, px, y0, start - 10, W - o.edge, rl)}${art}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${sx.toFixed(1)} ${y0})">${pile(u, sw, px, key, o.drop)}${labels([name.length > 18 ? "This repo" : name], lab + 7, lab, 900)}</g>${air}`, y0);
+  return svg(o, `${heights(room / px, px, y0, start - 10, W - o.edge, rl)}${art}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${sx.toFixed(1)} ${y0})">${pile(u, sw, px, key, o.drop)}${labels([shortName(name)], lab + 7, lab, 900)}</g>${air}`, y0);
+}
+const shortName = (name) => (name.length > 18 ? "This repo" : name);
+// The wall during a scan. The pile climbs toward the next thing up at a steady scale, and once it passes it the view zooms out to the one after.
+// view: what the last frame showed, moved on by dt seconds; without it, the wall jumps to where it should be. Returns the drawing, the new view, and whether it has settled.
+export function climb(u, name, key, o, view, dt) {
+  const { W, H, x0, x1, room, lab } = o, y0 = H - o.floor, full = o.sw * 1.34, gap = lab < 16 ? 16 : 30, side = Math.min(x1 - x0 - full - gap, W * .42), at = THINGS.findIndex((t) => t[2] > inch(u)), next = at < 0 ? THINGS.length - 1 : at;
+  const [, , h, w] = THINGS[next], to = Math.min(room * .94 / Math.max(h, at < 0 ? inch(u) : 0), side / (h * w)), k = view ? 1 - Math.exp(-dt / .22) : 1, px = view ? view.px * (to / view.px) ** k : to, cast = new Map(view?.cast);
+  for (const i of new Set([...cast.keys(), next])) { const was = cast.get(i) ?? 0, a = was + ((i === next ? 1 : 0) - was) * k; if (a < .02 && i !== next) cast.delete(i); else cast.set(i, a); }
+  const fits = ([i, a]) => [i, a * Math.max(0, Math.min(1, (1.25 - Math.max((THINGS[i][2] * THINGS[i][3] * px) / side, (THINGS[i][2] * px) / room)) * 5))]; // the next thing comes into view once the wall has zoomed out far enough to hold it
+  const art = [...cast].map(fits).filter(([, a]) => a > .02).map(([i, a]) => `<g opacity="${a.toFixed(2)}" transform="translate(${(x1 - side / 2).toFixed(1)} ${y0})">${THINGS[i][4](THINGS[i][2] * px)}${labels(THINGS[i][1], lab + 7, lab)}</g>`).join("");
+  return { view: { px, cast }, still: Math.abs(Math.log(px / to)) < .004 && cast.size === 1, svg: svg(o, `${heights(room / px, px, y0, x0 - 10, W - o.edge, Math.max(14, lab - 2))}${art}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${(x1 - side - gap - full / 2).toFixed(1)} ${y0})">${pile(u, o.sw, px, key)}${labels([shortName(name)], lab + 7, lab, 900)}</g>`, y0) };
 }
 const svg = (o, inner, y0) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${o.W} ${o.H}" width="${o.W}" height="${o.H}" style="--gap:var(--wall)" aria-hidden="true"><path d="M0 ${y0}H${o.W}V${o.H}H0Z" fill="var(--floor)"/>${inner}</svg>`;
 

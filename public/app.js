@@ -1,4 +1,4 @@
-import { THINGS, compare, esc, height, inch, long, measureWith, num, says, short, sig, skyline, seed, wall } from "/stack.js";
+import { THINGS, climb, compare, esc, height, inch, long, measureWith, num, says, short, sig, skyline, seed, wall } from "/stack.js";
 
 const D = JSON.parse(document.getElementById("data").textContent), rows = D.rows, M = 24;
 const $ = (s) => document.querySelector(s), root = document.documentElement, css = (v) => getComputedStyle(root).getPropertyValue(v).trim();
@@ -14,21 +14,23 @@ const load = async (repo) => (LIVE ? await fetch("/api/repo/" + repo).then((x) =
 
 /* ---------- The wall: one repo's pile, or everyone's ---------- */
 const ALL = { all: true, repo: `GitHub's ${num(D.totals.top)} top repos`, usd: D.totals.usd };
-let shown = ALL;
-function stack(drop) {
-  const box = $("#wall"), W = Math.round($("#art").parentElement.clientWidth), big = W >= 900, u = shown.usd; if (W < 200) return;
-  const name = shown.all ? "Their AI bill" : nameOf(shown.repo);
-  const H = big ? (LIVE ? Math.max(660, Math.min(820, innerHeight - 76)) : 780) : W < 560 ? 480 : 600, small = W < 560, side = Math.max(48, (W - 1600) / 2), k = Math.min(1, W / 1200); // k: how much smaller everything is on a small laptop or a tablet on its side
+let shown = ALL, going = null; // going: the scan the visitor is watching, if any
+function frame() { // how big the wall is, and where things stand on it
+  const box = $("#wall"), W = Math.round($("#art").parentElement.clientWidth), big = W >= 900; if (W < 200) return null;
+  const H = big ? (LIVE ? Math.max(660, Math.min(820, innerHeight - 76)) : 780) : W < 560 ? (going && !going.over ? 370 : 480) : 600, small = W < 560, side = Math.max(48, (W - 1600) / 2), k = Math.min(1, W / 1200); // k: how much smaller everything is on a small laptop or a tablet on its side
   const o = big ? { W, H, x0: Math.max(640 * k, W / 2), x1: W - side - 54, room: H - 136, floor: 60, sw: 164 * k, lab: 17, edge: side - 8, air: [[-150, 26, 58, -22, 12], [-122, -46, 44, 16, -12], [128, -52, 50, 24, -14]] }
     : { W, H, x0: small ? 12 : 40, x1: W - (small ? 52 : 84), room: H - (small ? 78 : 110), floor: small ? 48 : 60, sw: small ? 88 : 140, lab: small ? 14 : 17, edge: small ? 12 : 32, air: [small ? [-74, -14, 30, -24, 12] : [-122, -8, 42, -22, 12]] };
-  box.classList.toggle("big", big); box.style.setProperty("--inset", side + "px"); box.style.setProperty("--s", k); $(".hero").style.minHeight = big ? H + "px" : "";
+  box.classList.toggle("big", big); box.style.setProperty("--inset", side + "px"); box.style.setProperty("--s", k); $(".hero").style.minHeight = big ? H + "px" : ""; return o;
+}
+const headline = (who, tall, cmp) => { $("#who").replaceChildren(...who); $("#tall").textContent = tall; $("#tall").style.setProperty("--k", Math.min(1, 6.2 / tall.length)); $("#tall").style.letterSpacing = tall.includes("44") ? "-.012em" : ""; /* two wide 4s run into each other */ const over = $("#tall").scrollWidth / $("#tall").clientWidth; if (over > 1) $("#tall").style.setProperty("--k", (Math.min(1, 6.2 / tall.length) / over) * .98); $("#cmp").textContent = cmp; }, ownerAnd = (repo) => { const [own, nm] = repo.split("/"); return [own + "/", el("wbr"), nm]; };
+function stack(drop) {
+  const o = frame(), u = shown.usd; if (!o) return; if (going) return draw();
+  const name = shown.all ? "Their AI bill" : nameOf(shown.repo);
   $("#art").innerHTML = wall(u, name, shown.repo, { ...o, drop: drop && !calm });
-  const [own, nm] = shown.all ? [] : shown.repo.split("/"), h = height(u);
-  $("#who").replaceChildren(...(shown.all ? [shown.repo] : [own + "/", el("wbr"), nm]));
-  $("#tall").textContent = h; $("#tall").style.setProperty("--k", Math.min(1, 6.2 / h.length)); $("#tall").style.letterSpacing = h.includes("44") ? "-.012em" : ""; /* two wide 4s run into each other */ $("#cmp").textContent = compare(u) + ".";
+  headline(shown.all ? [shown.repo] : ownerAnd(shown.repo), height(u), compare(u) + ".");
   $("#say").replaceChildren(...(u > 0 ? [el("b", { textContent: `About ${short(u)} in AI tokens` }), " "] : []), shown.all ? "Our estimate of what their AI agents used, in $1 bills. How tall is yours?" : u > 0 ? "Our estimate, stacked in $1 bills." : "No commit since January 2025 looks like an AI agent's work. Handwritten, as far as we can tell.");
   $("#fine").textContent = shown.all ? "At list prices, since January 2025. Heights are to scale; the width of the pile is not." : u <= 0 ? "The dashed outline is where a pile would stand. Heights are to scale." : `${shown.added && shown.rank > D.totals.repos ? "An estimate" : shown.added ? `That would be number ${num(shown.rank)} among GitHub's top ${num(D.totals.top)} repos` : `Number ${num(shown.rank)} of ${num(D.totals.repos)} repos`}, at list prices since January 2025. Heights are to scale; the width of the pile is not.`;
-  $("#acts").hidden = shown.all;
+  $("#acts").hidden = shown.all; $("#acts").firstElementChild.textContent = u > 0 ? "Post this pile" : "Post this";
 }
 let seen = 0; new ResizeObserver(() => { const w = $("#art").parentElement.clientWidth; if (w !== seen) { seen = w; stack(!shown.drawn); shown.drawn = true; sky(); } }).observe($(".hero"));
 
@@ -71,8 +73,9 @@ function print(d) {
 
 /* ---------- Show a repo ---------- */
 const address = (repo) => { if (LIVE) try { history.replaceState(null, "", repo ? "/" + repo : "/"); } catch {} };
-const say = (t) => ($("#status").textContent = t);
+const say = (t) => ($("#status").textContent = t), remark = (t) => ($("#note").textContent = t);
 function show(d, quiet) {
+  leave(); remark("");
   shown = d.all ? ALL : d; shown.drawn = true; stack(true); print(d); address(d.all ? "" : d.repo); if (!d.all) $("#q").value = d.repo;
   document.title = d.all ? `${D.site}: what your favorite repos cost in AI tokens` : `${d.repo}: ${short(d.usd)} in AI tokens | ${D.site}`;
   list.querySelectorAll("[aria-current]").forEach((x) => x.removeAttribute("aria-current")); nodes.get(d.repo)?.firstChild.setAttribute("aria-current", "true");
@@ -83,6 +86,7 @@ async function open(repo) {
   try { const r = get(repo); r.d ??= await load(r.r); show(r.d); say(""); } catch { say("That repo's bill did not load. Try it again."); }
 }
 $("#all").onclick = () => { $("#q").value = ""; say(""); show(everyone()); $("#q").focus({ preventScroll: true }); };
+$("#another").onclick = () => { $("#wall").classList.remove("fresh"); $("#q").value = ""; $("#q").focus(); };
 
 /* ---------- The skyline ---------- */
 function sky() {
@@ -134,25 +138,88 @@ $("#find").onsubmit = async (e) => {
   try {
     // One we know but that isn't in the list, such as a repo with a $0 bill. A pasted repo's old figure shows at once and is checked again.
     const known = await load(repo).catch(() => null);
-    if (known) { show(known); say(""); if (known.added && Date.now() - new Date(known.scannedAt) > 864e5) fetch("/api/scan/" + repo, { method: "POST" }).then(() => settle(repo, known)).catch(() => {}); return; }
-    let j = await fetch("/api/scan/" + repo, { method: "POST" }).then((r) => r.json()); const t0 = Date.now();
-    while (!["done", "failed"].includes(j.state) && !j.error) {
-      const secs = Math.round((Date.now() - t0) / 1000), wait = secs > 20 ? `, ${secs} seconds so far. A big repo can take a few minutes` : "";
-      say({ waiting: j.ahead > 1 ? `Waiting, ${j.ahead - 1} ahead of you` : "Waiting to start", copying: "Copying the history since January 2025", reading: `Reading ${num(j.commits ?? 0)} commits`, pricing: "Counting the bills" }[j.state] + wait);
-      await new Promise((r) => setTimeout(r, 700)); j = await fetch("/api/scan/" + repo).then((r) => r.json());
-    }
-    if (j.error) return say(j.error);
-    const d = await load(j.repo ?? repo); place(d); show(d); say(""); if (j.checking) settle(repo, d);
-  } catch { say("The connection dropped. Press Stack it to pick it up again."); } finally { $("#go").disabled = false; }
+    if (known) { show(known); say(""); if (known.added && Date.now() - new Date(known.scannedAt) > 864e5) scanOf(repo, true).then(() => settle(repo, known)).catch(() => {}); return; }
+    await watch(repo);
+  } catch { say("We can't reach the site right now. Check your connection and try again."); } finally { $("#go").disabled = false; }
 };
-// The first figure is quick. Branch names take a few seconds more and can raise it, so bring in the new figure when they do.
-async function settle(asked, d) {
-  for (let k = 0; k < 100; k++) {
-    await new Promise((r) => setTimeout(r, 3000));
-    const j = await fetch("/api/scan/" + asked).then((r) => r.json()).catch(() => null); if (!j || j.checking || !["done", "failed"].includes(j.state)) continue;
-    const n = await load(d.repo).catch(() => null); if (!n || Math.abs(n.usd - d.usd) < 0.01) return;
-    place(n); if (shown.repo === n.repo) { show(n, true); say(`Its pull requests show more agent work: now an estimated ${usd(n.usd)}.`); } return;
+
+/* ---------- The wait: the visitor's repo takes over the wall, and its pile grows as we price it ---------- */
+const scanOf = (repo, start) => fetch("/api/scan/" + repo, start ? { method: "POST" } : {}).then((r) => (r.status === 404 && !start ? scanOf(repo, true) : r.json())); /* a server that restarted has forgotten the scan, so it is asked for again */
+const nap = (ms) => new Promise((r) => setTimeout(r, ms)), plural = (n, w) => `${num(n)} ${w}${n === 1 ? "" : "s"}`;
+const about = (s) => (s <= 4 ? "A few seconds" : s <= 40 ? `About ${Math.max(5, Math.round(s / 5) * 5)} seconds` : s <= 70 ? "About a minute" : s <= 240 ? "One to four minutes" : "Several minutes");
+let steps; { // built once and then only updated, so a button keeps its focus
+  const li = () => el("li", {}, el("span"), el("span"), el("i")), link = el("button", { type: "button", className: "btn", textContent: "Copy link" }), off = el("button", { type: "button", className: "btn", textContent: "Try another repo" });
+  link.onclick = () => navigator.clipboard?.writeText(`${ORIGIN}/${going.j.repo}`).then(() => "Copied", () => "Couldn't copy").then((t) => { link.textContent = t; setTimeout(() => (link.textContent = "Copy link"), 1600); });
+  off.onclick = () => $("#all").click(); // the scan carries on, and its link still finds it
+  steps = { list: el("ul", { className: "stages" }, li(), li(), li()), stay: el("p", { className: "say" }), acts: el("p", { className: "acts" }, link, off) }; $("#going").append(...Object.values(steps));
+}
+function leave() { if (going) cancelAnimationFrame(going.frame); going = null; $("#wall").classList.remove("going", "fresh"); $("#going").hidden = true; $("#find").hidden = $("#bill").hidden = false; $("#ask").textContent = "Paste any public GitHub repo"; $("#heard").textContent = ""; $("#who").parentElement.setAttribute("aria-live", "polite"); }
+function start(me) {
+  leave(); going = me; remark(""); say(""); $("#wall").classList.add("going"); $("#going").hidden = false; $("#find").hidden = $("#bill").hidden = $("#acts").hidden = true; $("#who").parentElement.setAttribute("aria-live", "off"); /* it changes many times a second; #heard says each stage once */
+  $("#q").blur(); address(me.j.repo); $("#fine").textContent = "At list prices, since January 2025. Heights are to scale; the width of the pile is not."; $("#wall").scrollIntoView({ behavior: calm ? "auto" : "smooth" }); hear(me); stack();
+}
+// What the server last said, put into words. The money on screen runs a little behind it, so the pile glides instead of jumping.
+function words() {
+  const me = going, { j, usd: u } = me, n = j.commits, line = j.state === "waiting" && j.ahead > 0, long = (j.eta ?? 0) > 20 || Date.now() - me.t0 > 20e3, tall = height(u);
+  if (me.over) {
+    headline(ownerAnd(j.repo), j.why === "big" ? (n ? num(n) : "Too big") : "No bill", j.why === "big" ? (n ? "commits. That's more than we can read." : "for us to read.") : "This scan didn't finish."); $("#say").textContent = j.error; document.title = `${j.repo} | ${D.site}`; return;
   }
+  headline(ownerAnd(j.repo), ...(line ? [`${j.ahead} ahead`, "You're in line."] : u > 0 ? [tall, "and climbing."] : n != null ? [num(n), `commit${n === 1 ? "" : "s"} to read.`] : j.state === "copying" ? ["Copying", "its history."] : ["Looking", "it up on GitHub."]));
+  const lead = line ? about(j.wait) : u > 0 ? `About ${short(u)} so far` : j.eta != null ? about(j.eta) : ""; $("#say").replaceChildren(...(lead ? [el("b", { textContent: lead })] : []), line ? "Your scan starts by itself. This page's link keeps your place and the result." : "");
+  const at = { waiting: 0, copying: 1, pricing: 2, checking: 3 }[j.state] ?? 3, set = (i, name, count, share) => { const li = steps.list.children[i]; li.className = at === i + 1 ? "now" : at > i + 1 ? "" : "later"; li.children[0].textContent = name; li.children[1].textContent = count; li.children[2].style.width = (at > i + 1 ? 100 : at === i + 1 ? Math.min(1, share || 0) * 100 : 0) + "%"; };
+  set(0, at > 1 ? "History copied" : "Copying its history", n != null ? plural(n, "commit") : "", j.share);
+  set(1, at < 3 ? "Pricing what agents signed" : j.signed ? "Signed commits priced" : "No commit signed by an agent", at === 2 ? `${num(j.priced)} of ${num(j.signed)}` : at > 2 && j.signed ? num(j.signed) : "", j.priced / j.signed);
+  set(2, "Checking unsigned commits", "", j.share);
+  steps.list.hidden = line; steps.stay.hidden = !(long && !line); steps.stay.textContent = `${u > 0 && j.eta > 40 ? about(j.eta) + " in all. " : ""}You can leave. The result will be at ${ORIGIN.replace(/^https?:\/\//, "")}/${j.repo}`; steps.acts.hidden = !(long || line);
+  document.title = `${line ? `${j.ahead} ahead` : u > 0 ? `${document.hidden ? height(j.usd) : tall} so far` : n != null ? plural(n, "commit") : "Looking it up"}: ${nameOf(j.repo)} | ${D.site}`;
+}
+function hear(me) { const j = me.j, at = j.state + (j.ahead ?? ""); if (me.heard === at) return; me.heard = at; $("#heard").textContent = { waiting: j.ahead > 0 ? `You're in line, ${j.ahead} ahead` : `Looking up ${j.repo}`, copying: `Copying the history of ${j.repo}`, pricing: `Pricing ${plural(j.signed ?? 0, "commit")} signed by agents`, checking: "Checking unsigned commits" }[j.state] ?? ""; }
+function draw() { // the words and the wall, then again on the next frames for as long as something moves
+  const me = going, o = frame(); if (!me || !o) return; cancelAnimationFrame(me.frame); words();
+  if (!(me.usd > 0) || me.over) { $("#art").innerHTML = wall(0, "", me.j.repo, { ...o, pending: nameOf(me.j.repo).length > 18 ? "This repo" : nameOf(me.j.repo) }); if (!(me.j.usd > 0) || me.over) return; }
+  let last = performance.now(), drawn = 0;
+  const step = (now) => {
+    if (going !== me) return; const dt = Math.min(.4, (now - last) / 1000); if (now - drawn < 30) return void (me.frame = requestAnimationFrame(step)); last = drawn = now;
+    const gap = me.j.usd - me.usd; me.usd = calm || gap < me.j.usd * .002 ? me.j.usd : me.usd + gap * (1 - Math.exp(-dt / .5));
+    const c = climb(me.usd, nameOf(me.j.repo), me.j.repo, o, calm ? null : me.view, dt); me.view = c.view; $("#art").innerHTML = c.svg; words();
+    if (me.usd !== me.j.usd || !c.still) me.frame = requestAnimationFrame(step);
+  };
+  me.frame = requestAnimationFrame(step);
+}
+let viaLink = false; // the page was opened from the repo's own link, so there is nothing else to keep on screen
+async function watch(repo) {
+  const back = shown, linked = viaLink, me = { j: { repo, state: "waiting" }, usd: 0, t0: Date.now() }; viaLink = false;
+  let lost = 0; say("Looking it up on GitHub"); const slow = setTimeout(() => start(me), linked ? 0 : 700);
+  let j = await scanOf(repo, true).finally(() => clearTimeout(slow));
+  const refuse = (text) => { if (going === me || linked) show(back.all ? everyone() : back, true); $("#q").value = repo; say(text); $("#q").focus({ preventScroll: true }); $("#q").select(); };
+  if (j.error && (!j.state || j.why === "missing")) return refuse(j.error);
+  if (going !== me) start(me);
+  for (;;) {
+    me.j = { ...me.j, ...j }; if (me.j.state !== "waiting") delete me.j.ahead; hear(me);
+    if (j.error || j.state === "done") break;
+    draw(); const t = Date.now() - me.t0; await nap(t < 4e3 ? 250 : t < 40e3 ? 500 : 1000);
+    for (;;) { // a dropped connection is picked up again by itself
+      if (going !== me) return; const next = await scanOf(repo).catch(() => null); if (going !== me) return;
+      if (next) { j = next; if (lost > 1) remark(""); lost = 0; break; }
+      if (++lost === 2) remark("The connection dropped. Reconnecting."); await nap(Math.min(5000, 700 * lost));
+    }
+  }
+  if (j.why === "missing") return refuse(j.error);
+  if (j.error) { if (!j.state) return refuse(j.error); me.over = true; $("#going").hidden = true; $("#find").hidden = false; $("#ask").textContent = j.why ? "Try another repo" : "Try it again, or another repo"; $("#q").value = repo; $("#heard").textContent = j.error; return stack(); }
+  let d; for (let k = 0; !d; k++) { d = await load(j.repo).catch(() => null); if (going !== me) return; if (!d) { if (k > 20) throw 0; await nap(1000); } }
+  place(d); show(d); say(""); $("#wall").classList.add("fresh");
+  if (j.recheck) { remark("Still checking its pull requests. They may change this in the next few minutes."); settle(repo, d); }
+}
+// The first figure is quick. Branch names take a few seconds more and can change it, so bring in the new figure when they do.
+async function settle(asked, d) {
+  const here = (t) => { if (shown.repo === d.repo && !going) remark(t); };
+  for (let k = 0; k < 400; k++) {
+    await nap(3000);
+    const j = await scanOf(asked).catch(() => null); if (!j || j.recheck || !["done", "failed"].includes(j.state)) continue;
+    const n = await load(d.repo).catch(() => null); if (!n || Math.abs(n.usd - d.usd) < 0.01) return here("");
+    place(n); if (shown.repo === n.repo && !going) { const fresh = $("#wall").classList.contains("fresh"); show(n, true); $("#wall").classList.toggle("fresh", fresh); remark(`${n.usd > d.usd ? "Its pull requests show more agent work" : "Its pull requests changed the estimate"}: now ${usd(n.usd)}.`); } return;
+  }
+  here("");
 }
 
 /* ---------- Post it ---------- */
@@ -245,5 +312,5 @@ document.fonts.load("900 20px Archivo").then(() => { stack(); sky(); });
 // A repo's own address, such as /openclaw/openclaw, opens on that repo, and scans it first if it is new.
 {
   const m = LIVE && location.pathname.match(/^\/([A-Za-z0-9][\w.-]*)\/([\w.-]+?)\/?$/);
-  if (m) { $("#q").value = `${m[1]}/${decodeURIComponent(m[2])}`; $("#find").requestSubmit(); } else print(everyone());
+  if (m) { viaLink = true; $("#q").value = `${m[1]}/${decodeURIComponent(m[2])}`; $("#find").requestSubmit(); } else print(everyone());
 }

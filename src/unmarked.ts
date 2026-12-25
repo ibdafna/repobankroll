@@ -35,18 +35,18 @@ export async function score(r: Sampled): Promise<number> {
 // Never fetches a missing file one at a time, nor needs .gitattributes (hence the empty tree). A patch too long to be worth reading is skipped.
 const git = (dir: string, args: string[], stdin?: string) => run(["git", "-C", dir, "-c", "core.quotePath=false", ...args], { stdin, timeout: 60_000, max: 64e6, env: { GIT_NO_LAZY_FETCH: "1", GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" } });
 // A random sample of the unmarked commits, read from the copy the scan already made. The same rules as research/classify/sample.ts.
-async function sample(dir: string, counted: Set<string>, per: number) {
+async function sample(dir: string, counted: Set<string>, per: number, on: (share: number) => void) {
   const edge = new Set(existsSync(dir + "/shallow") ? readFileSync(dir + "/shallow", "utf8").split("\n") : []); // these have no parent here, so git would show the whole project as their change
   let pick: { sha: string; date: string; body: string }[] = [], unmarked = 0;
   // A commit's id is random, so the first ones by id are a fair sample, and the next scan of this repo picks nearly the same.
   const trim = () => { pick = pick.sort((a, b) => (a.sha < b.sha ? -1 : 1)).slice(0, per); };
-  await each(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", "--since=2025-01-01", "--format=%x01%H%x02%cs%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
+  await each(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", "--since=2025-01-01T00:00:00Z", "--format=%x01%H%x02%cs%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
     const [sha, date, author, ...rest] = rec.split("\x02"), body = rest.join("\x02");
     if (author === undefined || edge.has(sha) || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) return;
     unmarked++; pick.push({ sha, date, body: body.slice(0, 20_000) }); if (pick.length > per + 1000) trim();
   });
   trim();
-  const chosen = pick, got: Sampled[] = []; if (!chosen.length) return { of: 0, got };
+  const chosen = pick, read = new Map<string, Sampled>(); if (!chosen.length) return { of: 0, got: [] as Sampled[] };
   const raw = await git(dir, ["log", "--no-mailmap", "--no-walk=unsorted", "--stdin", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H"], chosen.map((x) => x.sha).join("\n") + "\n");
   if (raw.code) throw new Error("the sample could not be listed");
   const blobs = new Set<string>(), paths = new Map<string, string[]>();
@@ -55,17 +55,18 @@ async function sample(dir: string, counted: Set<string>, per: number) {
     for (const l of ls) { const m = l.match(/^:(\d+) (\d+) (\w+) (\w+) \w+\t(.*)$/); if (!m || isGenerated(m[5])) continue; ps.push(m[5]); if (/^1[02]/.test(m[1])) bs.push(m[3]); if (/^1[02]/.test(m[2])) bs.push(m[4]); }
     paths.set(sha.trim(), ps); if (ps.length <= 400) bs.forEach((b) => blobs.add(b));
   }
-  blobs.delete("0".repeat(40));
+  blobs.delete("0".repeat(40)); on(0.2);
   if (blobs.size) await run(["git", "-C", dir, "-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], { stdin: [...blobs].join("\n") + "\n", timeout: 120_000 });
-  let seen = 0;
+  on(0.6); let seen = 0;
   const one = async (x: (typeof chosen)[0]) => {
     const ps = paths.get(x.sha) ?? []; if (!ps.length || ps.length > 400) { seen++; return; }
     const r = await git(dir, ["show", "--no-mailmap", "--no-renames", "--format=", "--numstat", "-p", "--unified=1", x.sha, "--", ...ps.map((p) => ":(literal)" + p)]); if (r.code) return;
     const at = r.out.search(/^diff --git /m), files = (at < 0 ? r.out : r.out.slice(0, at)).split("\n").filter(Boolean).map((l) => l.split("\t")).map(([a, d, p]) => [p, a === "-" ? 0 : +a, d === "-" ? 0 : +d]);
     const diff = (at < 0 ? "" : r.out.slice(at)).split("\n").filter((l) => !/^(index |diff --git|--- |\+\+\+ )/.test(l)).slice(0, 160).map((l) => l.slice(0, 200)).join("\n");
-    seen++; got.push({ message: clean(x.body).slice(0, 2000), diff, files: files.slice(0, 40), lines: files.reduce((a, f) => a + (f[1] as number) + (f[2] as number), 0), date: x.date.slice(0, 7), squash: /\(#\d+\)\s*$/.test(x.body.split("\n", 1)[0]) });
+    seen++; read.set(x.sha, { message: clean(x.body).slice(0, 2000), diff, files: files.slice(0, 40), lines: files.reduce((a, f) => a + (f[1] as number) + (f[2] as number), 0), date: x.date.slice(0, 7), squash: /\(#\d+\)\s*$/.test(x.body.split("\n", 1)[0]) });
   };
-  for (let i = 0; i < chosen.length; i += 6) await Promise.all(chosen.slice(i, i + 6).map(one));
+  for (let i = 0; i < chosen.length; i += 6) { await Promise.all(chosen.slice(i, i + 6).map(one)); on(0.6 + (0.4 * seen) / chosen.length); }
+  const got = chosen.flatMap((x) => read.get(x.sha) ?? []); // in a fixed order, whichever git finished first, so the range comes out the same every time
   return { of: (unmarked * got.length) / Math.max(1, seen), got }; // commits with real files in them
 }
 
@@ -84,9 +85,9 @@ export function likelyShare(ps: number[], rows: { lines: number; date?: string }
   return { share, ofCost, shareLow: at(0, 0.1), low: at(1, 0.1), high: at(1, 0.9) };
 }
 // null: nothing likely was found, or too little to say.
-export async function findLikely(dir: string, raw: RawScan, per = 150): Promise<Likely | null | undefined> {
+export async function findLikely(dir: string, raw: RawScan, on: (share: number) => void = () => {}, per = 150): Promise<Likely | null | undefined> {
   const k = await classifier(); if (!k) return undefined;
-  const { of, got } = await sample(dir, new Set(raw.commits.map((c) => c.sha)), per); if (!got.length || of < 1) return null;
+  const { of, got } = await sample(dir, new Set(raw.commits.map((c) => c.sha)), per, on); if (!got.length || of < 1) return null;
   const size = sizeFactor(raw), ps = await Promise.all(got.map(score)), tok = got.map((r) => { const m = r.squash ? model.squash : model.commit; return Math.exp(m.a + m.b * Math.log(Math.min(8000, Math.max(1, r.lines)))) * size; });
   const last = Object.keys(k.c.perToken).sort().at(-1)!, cost = got.map((r, i) => tok[i] * (k.c.perToken[r.date!] ?? k.c.perToken[last])), sum = (x: number[]) => x.reduce((a, v) => a + v, 0);
   const s = likelyShare(ps, got, cost, k.c), t = likelyShare(ps, got, tok, k.c, 1), whole = (sum(cost) / got.length) * of;

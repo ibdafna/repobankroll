@@ -99,6 +99,12 @@ export function tokensPerCommit(commits: AgentCommit[]): number[] {
   return own;
 }
 
+const priceOfCommit = (c: AgentCommit, tokens: number) => c.det.marks.reduce((a, m) => a + (tokens / c.det.marks.length) * dollarsPerToken(m.tool, m.model, c.date.slice(0, 7)), 0);
+// What some of a repo's signed commits cost, for the running figure during a scan. Batches that keep each pull request whole add up to `marked` below.
+export function runningUsd(raw: Pick<RawScan, "repo" | "files">, commits: AgentCommit[]): number {
+  const k = sizeFactor(raw); return tokensPerCommit(commits).reduce((a, t, i) => a + priceOfCommit(commits[i], t * k), 0);
+}
+
 // Agent work that carries no mark, estimated for each ranked repo as a whole from a sample of its unmarked commits
 // (research/classify). It says how much of the unmarked work is likely an agent's, never which commit is.
 export type Likely = { commits: number; of: number; share: number; usd: number; low: number; high: number; tokens: number; months: Record<string, number> };

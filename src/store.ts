@@ -33,11 +33,11 @@ export function getEntry(repo: string): Entry | undefined {
   const key = repo.toLowerCase(), e = entries.get(key) ?? pasted.get(key); if (e) return e.added ? stand(e) : e;
   const raw = starred.has(key) ? null : savedScan(key); return raw ? stand(keep(key, entryOf(raw))) : undefined;
 }
-export async function addScan(raw: RawScan) {
+export async function addScan(raw: RawScan, info?: any) { // info: what GitHub said about the repo, if it was asked already
   const key = raw.repo.toLowerCase();
   if (!starred.has(key)) {
-    const r = await fetch(`https://api.github.com/repos/${raw.repo}`, { headers: { "User-Agent": "repobankroll", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
-    const d: any = r?.ok ? await r.json() : null;
+    const r = info ? null : await fetch(`https://api.github.com/repos/${raw.repo}`, { headers: { "User-Agent": "repobankroll", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
+    const d: any = info ?? (r?.ok ? await r.json() : null);
     added[key] = { stars: d?.stargazers_count ?? 0, lang: d?.language ?? null, about: d?.description ?? null };
     await Bun.write(metaFile, JSON.stringify(added));
   }

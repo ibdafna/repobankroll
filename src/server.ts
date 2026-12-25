@@ -1,49 +1,85 @@
 import { scan } from "./scan";
 import { addScan, getEntry, getRanked, row, TOP_COUNT } from "./store";
-import { FAMILIES, model, LIKELY } from "./estimate";
+import { FAMILIES, model, LIKELY, runningUsd } from "./estimate";
 import { SITE, HEADLINES, cardSvg, frontSvg, homeSvg, badgeSvg, png } from "./card";
 import { short, long, height, compare, num } from "../public/stack.js";
 import { findLikely } from "./unmarked";
-import { TooBig } from "./limits";
+import { TooBig, LIMITS } from "./limits";
+import { SINCE } from "./git";
 import { gzipSync } from "bun";
 
-type Job = { repo: string; state: "waiting" | "copying" | "reading" | "pricing" | "done" | "failed"; commits?: number; error?: string; checking?: boolean; ip?: string }; // checking: there is a figure, and branch names may still raise it
+// One visitor's scan, and what the page shows while it runs. Everything below `ip` stays here.
+type Job = {
+  repo: string; state: "waiting" | "copying" | "pricing" | "checking" | "done" | "failed"; // pricing: the signed commits; checking: the unsigned ones
+  commits?: number; eta?: number;                   // how many commits, by GitHub's count and then our own; about how many seconds the scan takes
+  signed?: number; priced?: number; usd?: number;   // commits an agent signed, how many have a price, and what those come to
+  share?: number;                                   // how far the copying or the checking is, 0 to 1
+  why?: "missing" | "big"; error?: string; recheck?: boolean; // recheck: there is a figure, and branch names may still change it
+  ip?: string; began?: number; facts?: Promise<void>; info?: any;
+};
 const jobs = new Map<string, Job>(), queue: Job[] = [], WORKERS = +(process.env.SCAN_WORKERS ?? 2), LATER = 10;
 const OPEN = process.env.SCANS !== "off", HOURLY = +(process.env.SCANS_PER_HOUR ?? 1500); // SCANS=off stops new scans and leaves the rest of the site up
-let running = 0, checking = 0;
+let running = 0, rechecks = 0; const active = new Set<Job>();
 const auth = process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {};
-// A repo that moved keeps answering at its old name, but search refuses it, and one repo must not be ranked twice.
-async function realName(repo: string): Promise<string | null> {
-  const r = await fetch(`https://api.github.com/repos/${repo}`, { headers: { "User-Agent": "repobankroll", ...auth }, signal: AbortSignal.timeout(5000) }).catch(() => null);
-  if (r?.status === 404) return null;
+const github = (path: string) => fetch("https://api.github.com/repos/" + path, { headers: { "User-Agent": "repobankroll", ...auth }, signal: AbortSignal.timeout(5000) }).catch(() => null);
+const fail = (job: Job, why: Job["why"], error: string) => { job.state = "failed"; job.why = why; job.error = error; };
+const over = (job: Job) => ["done", "failed"].includes(job.state);
+// What GitHub knows before we copy anything: whether the repo is there, its name today, and how many commits it has since January 2025. So a wrong
+// name or a repo we can't read is refused in about a second. A repo that moved keeps answering at its old name, but search refuses it, and one repo must not be ranked twice.
+async function lookUp(job: Job) {
+  const [r, c] = await Promise.all([github(job.repo), github(`${job.repo}/commits?since=${SINCE}T00:00:00Z&per_page=1`)]);
   const d = r?.ok ? ((await r.json().catch(() => null)) as any) : null;
-  return d?.private ? null : d?.full_name ?? repo;
+  if (r?.status === 404 || d?.private) fail(job, "missing", `GitHub has no public repo called ${job.repo}. Check the spelling. We can't read private repos.`);
+  if (d?.full_name) { job.repo = d.full_name; job.info = d; }
+  if (c?.ok) {
+    job.commits = +(c.headers.get("link")?.match(/[?&]page=(\d+)>; rel="last"/)?.[1] ?? ((await c.json().catch(() => [])) as any[]).length); job.eta = guess(job.commits);
+    if (job.commits > LIMITS.commits && !over(job)) fail(job, "big", `We stop at ${LIMITS.commits.toLocaleString("en-US")} commits since January 2025.`);
+  } else await c?.body?.cancel();
+  if (over(job)) { const i = queue.indexOf(job); if (i >= 0) queue.splice(i, 1); forget(job); }
 }
-async function pump() {
+const forget = (job: Job) => setTimeout(() => { for (const [k, j] of jobs) if (j === job) jobs.delete(k); }, 3600_000).unref();
+// About how long a scan takes, from its number of commits: small ones are mostly overhead, giants slow down. `pace` is how this server has been doing against that.
+let pace = 1;
+const usual = (commits: number) => 1.5 + commits / 800 + Math.max(0, commits - 15_000) / 400, guess = (commits: number) => Math.round(Math.min(LIMITS.minutes * 60, usual(commits) * pace));
+function pump() {
   while (running < WORKERS && queue.length) {
-    const job = queue.shift()!; running++;
-    let held = true; const free = () => { if (held) { held = false; running--; pump(); } };
-    const store = async (raw: NonNullable<Awaited<ReturnType<typeof scan>>>) => { if (await addScan(raw)) { html = null; shells.clear(); cards.clear(); } else for (const m of [shells, cards]) for (const k of m.keys()) if (k.toLowerCase().includes(raw.repo.toLowerCase())) m.delete(k); };
+    const job = queue.shift()!; running++; active.add(job);
+    let held = true; const free = () => { if (held) { held = false; running--; active.delete(job); pump(); } };
+    const store = async (raw: NonNullable<Awaited<ReturnType<typeof scan>>>) => { if (await addScan(raw, job.info)) { html = null; shells.clear(); cards.clear(); } else for (const m of [shells, cards]) for (const k of m.keys()) if (k.toLowerCase().includes(raw.repo.toLowerCase())) m.delete(k); };
     (async () => {
       let shown = false;
       try {
-        job.state = "copying";
-        const name = await realName(job.repo), gone = "GitHub has no public repo with that name.";
-        if (!name) { job.state = "failed"; job.error = gone; return; }
-        job.repo = name;
-        const e = getEntry(name); if (e && fresh(e)) { job.state = "done"; return; }
+        job.state = "copying"; job.began = Date.now();
+        await job.facts; if (over(job)) return;
+        const e = getEntry(job.repo); if (e && fresh(e)) { job.state = "done"; return; }
         let one: unknown;
-        const raw = await scan(name, (state, commits) => { if (!shown) { job.state = state; job.commits = commits; } }, undefined, async (r) => {
-          await store(r); one = r; shown = true; job.checking = checking < LATER; job.state = "done"; free();
-          if (job.checking) checking++;
-          return job.checking;
+        const raw = await scan(job.repo, {
+          copying: (x) => { job.share = Math.max(job.share ?? 0, x); },
+          found: (commits, signed) => { job.commits = commits; job.signed = signed; job.priced = job.usd = 0; job.share = 1; job.state = "pricing"; },
+          sized: (batch, r) => { job.priced! += batch.length; job.usd! += runningUsd(r, batch); },
+          checking: (x) => { job.state = "checking"; job.share = x; },
+        }, undefined, async (r) => {
+          await store(r); one = r; shown = true; job.recheck = rechecks < LATER; job.state = "done";
+          if (job.commits) pace = Math.min(5, Math.max(0.3, pace * 0.8 + 0.2 * ((Date.now() - job.began!) / 1000 / usual(job.commits))));
+          free();
+          if (job.recheck) rechecks++;
+          return job.recheck;
         }, findLikely);
-        if (!raw) { job.state = "failed"; job.error = gone; return; }
+        if (!raw) return fail(job, "missing", `GitHub has no public repo called ${job.repo}. Check the spelling. We can't read private repos.`);
         if (raw !== one) await store(raw);
-      } catch (e) { console.error(job.repo, e); if (!shown) { job.state = "failed"; job.error = e instanceof TooBig ? "That repo is too big to scan here." : "The scan did not finish. Very large repos can run out of time. Try again later."; } }
-      finally { if (job.checking) checking--; job.checking = false; free(); setTimeout(() => { for (const [k, j] of jobs) if (j === job) jobs.delete(k); }, 3600_000).unref(); }
+      } catch (e) {
+        console.error(job.repo, e); if (shown) return;
+        if (e instanceof TooBig) fail(job, "big", "It ran past what one scan may use here."); else fail(job, undefined, "Try again in a few minutes.");
+      }
+      finally { if (job.recheck) rechecks--; job.recheck = false; free(); forget(job); }
     })();
   }
+}
+// What the page is told. ahead: scans that finish or start before this one; wait: about how many seconds until it starts.
+function tell(job: Job) {
+  const { ip, began, facts, info, ...open } = job; if (job.state !== "waiting") return open;
+  const i = queue.indexOf(job), left = [...active].map((j) => Math.max(1, (j.eta ?? 10) - (Date.now() - (j.began ?? Date.now())) / 1000)), before = queue.slice(0, Math.max(0, i)).map((j) => j.eta ?? 10);
+  return { ...open, ahead: i + active.size, wait: Math.round([...left, ...before].reduce((a, x) => a + x, 0) / WORKERS) };
 }
 const PROXY_HEADER = ({ fly: "fly-client-ip", cloudflare: "cf-connecting-ip" } as Record<string, string>)[process.env.TRUST_PROXY ?? ""]; // TRUST_PROXY=fly or cloudflare
 // How often something may happen in a window of time, for each address. Old entries are swept, so a flood of addresses can't fill memory.
@@ -141,20 +177,21 @@ const server = Bun.serve({
       const repo = `${m[2]}/${m[3]}`, key = repo.toLowerCase();
       if (m[1] === "repo") { const e = getEntry(repo); return e ? json(e) : json({ error: "Not scanned yet." }, 404); }
       const job = jobs.get(key);
-      if (req.method === "GET") return job ? json({ ...job, ip: undefined, ahead: queue.indexOf(job) + 1 }) : json({ error: "No scan has been asked for." }, 404);
+      if (req.method === "GET") return job ? json(tell(job)) : json({ error: "No scan has been asked for." }, 404);
       if (req.method === "POST") {
         // Another site could make its visitors' browsers ask for scans, each from an address of its own.
         if (!["same-origin", "none", null].includes(req.headers.get("sec-fetch-site"))) return json({ error: "Scans start on this site only." }, 403);
         const known = getEntry(repo);
         if (known && fresh(known)) return json({ repo: known.repo, state: "done" });
-        if (job && !["done", "failed"].includes(job.state)) return json({ ...job, ip: undefined });
+        if (job && !over(job)) return json(tell(job));
         if (!OPEN) return json({ error: "New scans are paused for now. Every repo already scanned still works." }, 503);
         if (queue.length >= 200) return json({ error: "Many scans are waiting. Try again in a few minutes." }, 503);
-        if ([...jobs.values()].filter((j) => j.ip === ip && !["done", "failed"].includes(j.state)).length >= 2) return json({ error: "Two of your scans are still running. Try again when one is done." }, 429);
+        if ([...jobs.values()].filter((j) => j.ip === ip && !over(j)).length >= 2) return json({ error: "Two of your scans are still running. Try again when one is done." }, 429);
         if (!mayScan(ip)) return json({ error: "That is ten scans in an hour. Try again later." }, 429);
         if (!anyoneMayScan("all")) return json({ error: "Many people are scanning right now. Try again in a few minutes." }, 503);
-        const j: Job = { repo: known?.repo ?? repo, state: "waiting", ip }; jobs.set(key, j); queue.push(j); pump();
-        return json({ ...j, ip: undefined }, 202);
+        const j: Job = { repo: known?.repo ?? repo, state: "waiting", ip }; jobs.set(key, j); j.facts = lookUp(j).catch((e) => console.error(j.repo, "not looked up:", String(e))); queue.push(j); pump();
+        await Promise.race([j.facts, Bun.sleep(1500)]); // so the first answer already says how big it is, or that it can't be read
+        return json(tell(j), 202);
       }
     }
     // A repo's own address, such as /openclaw/openclaw: the page opens on that repo, and posting the link shows its card.

@@ -42,7 +42,7 @@ export async function guarded<T>(dir: string, disk: string, work: () => Promise<
 // thing the system ends if memory runs out. With SCAN_USER it also runs as that user, who can write only to the copies.
 const USER = process.env.SCAN_USER, LINUX = process.platform === "linux";
 const SETTINGS: [string, string][] = [["core.hooksPath", "/dev/null"], ["http.lowSpeedLimit", "1000"], ["http.lowSpeedTime", "150"]];
-export function spawnGit(args: string[], o: { stdin?: string; env?: Record<string, string>; timeout?: number } = {}) {
+export function spawnGit(args: string[], o: { stdin?: string; env?: Record<string, string>; timeout?: number; onLine?: (line: string) => void } = {}) {
   const g = current.getStore(); g?.stop.signal.throwIfAborted();
   const set = g ? [...SETTINGS, ["core.bigFileThreshold", "50m"], ["pack.threads", "2"]] : SETTINGS; // a file over 50 MB counts as binary
   const box = !LINUX ? [] : [
@@ -62,7 +62,18 @@ export function spawnGit(args: string[], o: { stdin?: string; env?: Record<strin
   const t = o.timeout ? setTimeout(kill, o.timeout) : undefined;
   g?.stop.signal.addEventListener("abort", kill, { once: true });
   const done = p.exited.then((code) => { clearTimeout(t); g?.stop.signal.removeEventListener("abort", kill); return code; });
-  return { out: p.stdout, err: head(p.stderr), done, kill };
+  return { out: p.stdout, err: head(p.stderr, o.onLine), done, kill };
 }
 // The start of what a command complained about; the rest is read and dropped, so it can't fill memory.
-async function head(s: ReadableStream<Uint8Array>) { let t = ""; const d = new TextDecoder(); for await (const c of s) if (t.length < 4000) t += d.decode(c, { stream: true }); return t.slice(0, 4000); }
+// With onLine, progress goes there instead, a line at a time, and only the rest is kept.
+async function head(s: ReadableStream<Uint8Array>, onLine?: (line: string) => void) {
+  let t = "", part = ""; const d = new TextDecoder();
+  const line = (l: string) => { if (/^(remote: )?[A-Z][a-z]+ [a-z]+: +\d+/.test(l)) onLine!(l); else if (t.length < 4000 && l.trim()) t += l + "\n"; };
+  for await (const c of s) {
+    const x = d.decode(c, { stream: true });
+    if (!onLine) { if (t.length < 4000) t += x; continue; }
+    const ls = (part + x).split(/[\r\n]/); part = ls.pop()!.slice(-4000); ls.forEach(line);
+  }
+  if (part && onLine) line(part);
+  return t.slice(0, 4000);
+}

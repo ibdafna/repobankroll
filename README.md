@@ -67,9 +67,19 @@ To refit the curves, run `research/extract_receipts.py` on a clone of each repo 
     python3 research/fit.py receipts/ calibration.json
     bun research/build_model.ts calibration.json survey.json
 
-`bun research/snapshot.ts out.html`, with the server running, writes the whole ranking as one file that needs no server. It can't scan.
+`bun research/snapshot.ts out.html`, with the server running, writes the whole ranking as one file that needs no server. It can't scan, so it replays the scans in `research/replays.json`.
 
 `research/council` holds the two independent reviews, by Codex and Antigravity, that the method is based on.
+
+## While a pasted repo is scanned
+
+The page shows the scan as it happens. It asks `/api/scan/owner/name` for news a few times a second, and gets:
+
+- **How big it is, first.** GitHub's API gives the exact number of commits since January 2025 in under a second. A repo over the limit, or a name that doesn't exist, is refused then, before anything is copied. This takes two API calls a scan, so set `GITHUB_TOKEN`: without it GitHub allows 60 an hour, and the count is left out once they are used up.
+- **About how long it takes.** Worked out from the number of commits, and corrected by how fast this server's last scans were (`usual` and `pace` in `src/server.ts`).
+- **The money so far.** `readHistory` prices signed commits in batches while the next batch downloads. A batch never splits a pull request, so the running figure ends exactly at the marked total. The likely unmarked work comes with the final figure.
+
+The scan belongs to the server, not to the page. Reloading, or opening the repo's link elsewhere, joins the scan that is running.
 
 ## What a pasted repo can and can't do
 
