@@ -1,0 +1,143 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repo Bankroll: from paste to result</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..900&amp;display=swap">
+<style>
+:root { --bg: var(--harmux-bg, #141616); --fg: var(--harmux-text, #edefeb); --dim: var(--harmux-text-dim, #a3aba4); --line: var(--harmux-border, #2f3431); --surf: var(--harmux-surface, #1d2020); }
+@media (prefers-color-scheme: light) { :root { --bg: var(--harmux-bg, #fafbf8); --fg: var(--harmux-text, #202622); --dim: var(--harmux-text-dim, #5a645d); --line: var(--harmux-border, #d6dbd5); --surf: var(--harmux-surface, #ffffff); } }
+* { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; }
+body { background: var(--bg); color: var(--fg); font: 400 17px/1.5 Archivo, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+button, input { font: inherit; color: inherit; border-radius: 0; } :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.page { max-width: 1320px; margin: 0 auto; padding: 44px 24px 80px; }
+.page h1 { font-size: clamp(32px, 4.4vw, 52px); line-height: 1.05; font-weight: 800; letter-spacing: -.03em; max-width: 20ch; text-wrap: balance; }
+.lead { font-size: 19px; max-width: 64ch; margin-top: 16px; text-wrap: pretty; }
+.page h2 { font-size: 27px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; margin-top: 64px; } .page h2 + p { max-width: 66ch; margin-top: 8px; color: var(--dim); text-wrap: pretty; }
+.cases { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; } .cases button, .bar button { min-height: 46px; padding: 6px 14px; border: 1px solid var(--line); background: var(--surf); font-weight: 650; cursor: pointer; } .cases button[aria-pressed="true"], .bar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 18px; } .bar input { flex: 1 1 200px; min-width: 0; height: 44px; accent-color: var(--fg); } .bar output { min-width: 11ch; font-weight: 650; } .about { max-width: 76ch; min-height: 3em; margin-top: 14px; }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.shot { position: relative; overflow: hidden; } .shot > .site { transform-origin: 0 0; position: absolute; left: 0; top: 0; }
+.strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 20px; margin-top: 22px; } .strip.three { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 980px; } figure figcaption { margin-bottom: 8px; line-height: 1.35; } figcaption b { display: block; }
+.rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 48px; margin-top: 24px; max-width: 1100px; } .rules h3 { font-size: 18px; font-weight: 750; line-height: 1.3; } .rules p { margin-top: 4px; text-wrap: pretty; }
+table { border-collapse: collapse; margin-top: 20px; width: 100%; max-width: 860px; } th, td { text-align: right; padding: 10px 0 10px 18px; border-bottom: 1px solid var(--line); vertical-align: top; } th { font-weight: 650; color: var(--dim); font-size: 15px; } th:first-child, td:first-child { text-align: left; padding-left: 0; } td:first-child { font-weight: 650; overflow-wrap: anywhere; }
+@media (max-width: 860px) { .page { padding: 28px 16px 56px; } .stage { grid-template-columns: minmax(0, 1fr); justify-items: center; } .desk { display: none; } .stage .phone { width: 100%; max-width: 390px; } .strip, .strip.three { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; } figcaption { font-size: 15px; } .rules { grid-template-columns: minmax(0, 1fr); } th, td { padding-left: 10px; font-size: 15px; } }
+
+/* The site itself */
+.site { background: var(--wall); color: var(--ink); overflow: hidden; line-height: 1.5; font-size: 16px; }
+.site.day { --wall: #ff6a2b; --floor: #f4530f; --ink: #1c0b02; --rule: rgba(28, 11, 2, .28); --obj: #d8440a; --obj2: #b93503; --bill: #cff3d3; --edge: #14603a; --side: #7cc796; --band: #fff3cf; }
+.site.night { --wall: #1b0b36; --floor: #12062a; --ink: #f7ecff; --rule: rgba(247, 236, 255, .2); --obj: #51317c; --obj2: #6d47a0; --bill: #a8ffc4; --edge: #0b4a2b; --side: #35b56c; --band: #ff6a2b; }
+.site svg { display: block; } .site svg text { font-family: Archivo, sans-serif; }
+.site .top { display: flex; align-items: center; gap: 24px; padding: 16px 20px 0; font-weight: 700; } .site .nm { font-weight: 900; font-stretch: 125%; font-size: 18px; letter-spacing: -.02em; } .site .nav { margin-left: auto; display: flex; gap: 20px; align-items: center; } .site .nav span:last-child { border: 2px solid; padding: 7px 14px; } .phone .site .nav span:not(:last-child), .phone .site .tag { display: none; }
+.site .words { position: relative; z-index: 1; padding: 20px 20px 0; }
+.who { font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; } .big { font-weight: 900; font-stretch: 125%; line-height: .86; letter-spacing: -.055em; margin: 10px 0 13px -.03em; white-space: nowrap; }
+.cmp { font-weight: 900; font-size: 26px; line-height: 1.06; font-stretch: 112%; letter-spacing: -.03em; text-wrap: balance; } .say { font-size: 17px; line-height: 1.35; font-weight: 600; margin-top: 9px; max-width: 34em; text-wrap: pretty; } .say b { display: block; font-size: 1.35em; font-weight: 900; letter-spacing: -.02em; line-height: 1.2; }
+.steps { list-style: none; padding: 0; margin-top: 16px; max-width: 34rem; } .steps li { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0 7px; font-weight: 600; font-size: 16px; line-height: 1.3; position: relative; border-bottom: 2px solid var(--rule); } .steps li.now { font-weight: 850; } .steps li i { position: absolute; left: 0; bottom: -2px; height: 4px; background: var(--ink); } .steps li.wait { opacity: .72; } .steps span:last-child { text-align: right; }
+.btns { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; } .btns span { border: 2px solid; min-height: 46px; display: inline-flex; align-items: center; padding: 6px 15px; font-weight: 700; } .btns .main { background: var(--bill); color: #0c2417; border-color: var(--ink); }
+.box { margin-top: 16px; max-width: 38rem; } .box p { font-weight: 700; font-size: 15px; margin-bottom: 5px; } .box div { display: flex; } .box div span { height: 52px; display: flex; align-items: center; font-weight: 600; font-size: 17px; border: 3px solid var(--ink); padding: 0 14px; flex: 1; min-width: 0; } .box div b { height: 52px; display: flex; align-items: center; background: var(--ink); color: var(--wall); padding: 0 17px; font-weight: 800; white-space: nowrap; } .box .err { font-size: 17px; font-weight: 700; margin: 9px 0 0; line-height: 1.35; }
+.desk .site .top { padding: 18px 48px 0; } .desk .site .words { width: 590px; padding: 40px 0 0 48px; } .desk .who { font-size: 24px; } .desk .cmp { font-size: 38px; } .desk .art { position: absolute; left: 0; top: 0; } .desk .say { font-size: 19px; }
+.phone .art { position: absolute; left: 0; bottom: 0; }
+</style></head><body><div class="page">
+<h1>From paste to result</h1>
+<p class="lead">The page turns into the visitor's repo the moment they press Stack it, and their pile grows as we price each commit. Small repos take about 3 seconds, busy ones about 12. Giants take a minute or more, so those visitors get a link they can come back to.</p>
+<div class="cases" role="group" aria-label="Pick a case" id="cases"></div>
+<p class="about" id="about"></p>
+<div class="bar"><button type="button" id="play">Play</button><input type="range" id="time" min="0" max="1000" value="0" aria-label="Time in the scan"><output id="clock"></output><button type="button" id="day" aria-pressed="true">Day</button><button type="button" id="night" aria-pressed="false">Night</button></div>
+<div class="stage"><div class="shot desk" id="desk"></div><div class="shot phone" id="phone"></div></div>
+
+<h2>A busy repo, second by second</h2><p>steipete/CodexBar, on a phone, in both themes. The dollar figure only ever goes up, and it says "so far" until it's final.</p>
+<div class="strip" id="s-day"></div><div class="strip" id="s-night"></div>
+
+<h2>When there is a wait, or no result</h2><p>Each one says what happened and what to do next.</p>
+<div class="strip three" id="s-other"></div>
+
+<h2>The rules behind it</h2>
+<div class="rules">
+<div><h3>Never slow a fast scan down</h3><p>If the result is ready in 2 seconds, it shows in 2 seconds. The steps are real work, not an animation we make people sit through.</p></div>
+<div><h3>Say how long before they wonder</h3><p>GitHub tells us how many commits there are in under a second. We use that to say "about 10 seconds" or "one to four minutes" right away.</p></div>
+<div><h3>Refuse giants in a second</h3><p>NixOS/nixpkgs has 418,392 commits, over our limit of 400,000. Today its visitor waits 3 minutes 29 seconds to hear no.</p></div>
+<div><h3>The link works from the start</h3><p>The address changes to the repo's own link as the scan begins. Reloading, coming back later or sending it to a friend joins the same scan. Today a reload loses it.</p></div>
+<div><h3>Show the result, then offer the post</h3><p>"Post this pile" appears with the final figure, never on a half-counted one. If pull requests change it later, the pile updates and the page says why.</p></div>
+<div><h3>Recover without being asked</h3><p>If the connection drops, the page reconnects by itself and carries on. Today people are told to press the button again.</p></div>
+</div>
+
+<h2>How long it takes today</h2><p>Scans run on December 25 on this machine. The live server may be faster or slower.</p>
+<table><thead><tr><th>Repo</th><th>Commits</th><th>History copied</th><th>Result</th></tr></thead><tbody>
+<tr><td>sindresorhus/ky</td><td>244</td><td>0.2 s</td><td>1.2 s</td></tr><tr><td>simonw/llm</td><td>782</td><td>0.4 s</td><td>2.6 s</td></tr><tr><td>vitejs/vite</td><td>2,709</td><td>1.1 s</td><td>3.1 s</td></tr><tr><td>astral-sh/uv</td><td>6,611</td><td>1.4 s</td><td>10.9 s</td></tr><tr><td>steipete/CodexBar</td><td>8,412</td><td>1.8 s</td><td>11.8 s</td></tr><tr><td>home-assistant/core</td><td>41,611</td><td>18 to 52 s</td><td>66 to 199 s, in two runs</td></tr></tbody></table>
+</div>
+<script type="module">
+/*STACK*/
+const ruler = document.createElement("canvas").getContext("2d"); measureWith((w, z, t) => { ruler.font = `${w} ${z}px Archivo`; return ruler.measureText(t).width; });
+const $ = (s) => document.querySelector(s), clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), mix = (a, b, t) => a + (b - a) * t;
+
+/* Each case: when its stages ended in a real scan (seconds), and what each found. steps: dollars after each eighth of the signed commits. */
+const CASES = {
+  busy: { tab: "Busy repo, 12 s", repo: "steipete/CodexBar", commits: 8412, signed: 772, copied: 1.8, priced: 9, done: 11.8, eta: "About 10 seconds", usd: 42343.58, steps: [1105, 2252, 2938, 3578, 4575, 5546, 6591, 6941], rank: "",
+    about: "The commit count arrives first. Then the pile climbs toward the next landmark, and the view zooms out each time it passes one. The unsigned commits are checked last, and their bills drop in with the final figure." },
+  small: { tab: "Small repo, 3 s", repo: "simonw/llm", commits: 782, signed: 97, copied: .4, priced: 1.1, done: 2.6, eta: "A few seconds", usd: 1271.54, steps: [44, 131, 226, 329, 456, 615, 673, 739],
+    about: "Most repos look like this. It's over before anyone wonders, so the steps flash by and the pile lands." },
+  giant: { tab: "Giant repo, a minute or more", repo: "home-assistant/core", commits: 41611, signed: 4900, copied: 18.4, priced: 63, done: 65.6, speed: 5, eta: "One to four minutes", long: true, usd: 46766.31, steps: [5296, 9515, 14033, 18285, 22902, 30557, 39197, 46766],
+    about: "Plays five times faster than real life. These visitors get the link straight away, so they can leave and come back to the result. The tab's title counts along too." },
+  zero: { tab: "No agent work, 1 s", repo: "sindresorhus/ky", commits: 244, signed: 0, copied: .2, priced: .2, done: 1.2, eta: "A few seconds", usd: 0, steps: [0, 0, 0, 0, 0, 0, 0, 0],
+    about: "Nothing to stack is a result too. The visitor still gets something to post." },
+  line: { tab: "In line", still: "line", repo: "simonw/llm", about: "Only when many people scan at once. The place in line updates by itself and the time is an estimate from recent scans. The numbers here are an example." },
+  huge: { tab: "Too big", still: "huge", repo: "NixOS/nixpkgs", about: "Decided from GitHub's commit count, about a second after pressing the button." },
+  wrong: { tab: "Wrong name", still: "wrong", repo: "simonw/lllm", about: "The page stays where it was, with what they typed still in the box, ready to fix." },
+};
+const money = (c, t) => { const k = clamp((t - c.copied) / Math.max(.01, c.priced - c.copied)) * 8, i = Math.floor(k), s = [0, ...c.steps]; return i >= 8 ? s[8] : mix(s[i], s[i + 1], k - i); };
+
+/* The pile while it grows. It climbs toward the next thing up at a steady scale; passing it zooms the wall out. Averaging the last moment makes that a glide. */
+function growing(c, t, o) {
+  const { W, H, x0, x1, room, lab } = o, y0 = H - o.floor, N = 12, full = o.sw * 1.34, gap = lab < 16 ? 16 : 30, R = Math.min(x1 - x0 - full - gap, W * .42), glide = .7 * (c.speed ?? 1);
+  const look = (u) => { const i = Math.min(THINGS.length - 1, THINGS.findIndex((x) => x[2] > inch(u))), up = THINGS[i], px = Math.min(room * .94 / up[2], R / (up[2] * up[3])); return { i, px }; };
+  const s = Array.from({ length: N }, (_, k) => look(money(c, Math.max(c.copied, t - glide * k / (N - 1))))), px = Math.exp(s.reduce((a, x) => a + Math.log(x.px), 0) / N), u = money(c, t);
+  const cast = new Map(); for (const { i } of s) { cast.set(i, (cast.get(i) ?? 0) + 1 / N); }
+  let art = ""; const pileX = x1 - R - gap - full / 2;
+  for (const [i, a] of cast) { const th = THINGS[i], h = th[2] * px; if (h > H * 2.2) continue; art += `<g opacity="${a.toFixed(2)}" transform="translate(${(x1 - R / 2).toFixed(1)} ${y0})">${th[4](h)}${labels(th[1], lab + 7, lab)}</g>`; }
+  const unit = room / px >= 24 ? 12 : 1;
+  return svg(o, `${heights(room / px, px, y0, x0 - 10, W - o.edge, Math.max(14, lab - 2))}${art}<path d="M0 ${y0}H${W}" stroke="currentColor" stroke-width="3"/><g transform="translate(${pileX.toFixed(1)} ${y0})">${pile(Math.max(u, .01), o.sw, px, c.repo)}${labels([c.repo.split("/")[1]], lab + 7, lab, 900)}</g>`, y0);
+}
+const empty = (c, o) => wall(0, "", c.repo, o).replace(">No bills<", `>${c.repo.split("/")[1]}<`);
+const DESK = { W: 1280, H: 760, x0: 660, x1: 1178, room: 590, floor: 60, sw: 164, lab: 17, edge: 40, air: [[-150, 26, 58, -22, 12], [128, 70, 50, 24, -14]] };
+const TOTAL = 15.1981e6;
+function site(c, t, desk, theme) {
+  const PH = c.long && t < c.done ? 330 : 400, o = desk ? DESK : { W: 390, H: PH, x0: 12, x1: 338, room: PH - 78, floor: 48, sw: 88, lab: 14, edge: 12, air: [[-74, -14, 30, -24, 12]] };
+  const n = (x) => num(x); let big, cmp, say = "", art, low = "", who = c.repo;
+  const step = (cls, a, b, p) => `<li class="${cls}"><span>${a}</span><span>${b}</span>${p == null ? "" : `<i style="width:${(clamp(p) * 100).toFixed(1)}%"></i>`}</li>`;
+  const box = (v, label, err = "") => `<div class="box"><p>${label}</p><div><span>${v}</span><b>Stack it</b></div>${err ? `<p class="err">${err}</p>` : ""}</div>`;
+  if (c.still === "line") { big = "3 ahead"; cmp = "You're in line."; art = empty(c, o); say = "<b>About 20 seconds</b>Your scan starts by itself. This page's link will keep your place and the result."; low = `<div class="btns"><span>Copy link</span></div>`; }
+  else if (c.still === "huge") { big = "418,392"; cmp = "commits. That's more than we can read."; art = empty(c, o); say = "We stop at 400,000 commits since January 2025."; low = box("NixOS/nixpkgs", "Try another repo"); }
+  else if (c.still === "wrong") { who = "GitHub's 1,000 top repos"; big = height(TOTAL); cmp = compare(TOTAL) + "."; art = wall(TOTAL, "Their AI bill", "all", o); low = box("simonw/lllm", "Paste any public GitHub repo", "GitHub has no public repo called simonw/lllm. Check the spelling. We can't read private repos."); }
+  else if (t >= c.done) {
+    big = height(c.usd); cmp = compare(c.usd) + "."; art = wall(c.usd, c.repo.split("/")[1], c.repo, o);
+    say = c.usd > 0 ? `<b>About ${short(c.usd)} in AI tokens</b>Our estimate, stacked in $1 bills.` : "No commit since January 2025 looks like an AI agent's work. Handwritten, as far as we can tell.";
+    low = `<div class="btns"><span class="main">${c.usd > 0 ? "Post this pile" : "Post this"}</span><span>Try another repo</span></div>` + (c.usd > 0 && !c.still ? `<p class="say">Still checking pull requests. They may change this a little.</p>` : "");
+  } else {
+    const u = money(c, t), counted = t >= Math.min(.35, c.copied), going = u > 0 && t > c.copied;
+    big = going ? height(u) : counted ? n(c.commits) : "Found it"; cmp = going ? "and climbing." : counted ? "commits to read." : "Counting its commits.";
+    say = going ? `<b>About ${short(u)} so far</b>` : counted ? `<b>${c.eta}</b>` : "";
+    const a = t >= c.copied, b = t >= c.priced, k = Math.round(c.signed * clamp((t - c.copied) / Math.max(.01, c.priced - c.copied)));
+    low = `<ul class="steps">${step(a ? "" : "now", a ? "History copied" : "Copying its history", counted ? `${n(c.commits)} commits` : "", a ? 1 : t / c.copied)}${step(a && !b ? "now" : a ? "" : "wait", b ? "Signed commits priced" : "Pricing what agents signed", a ? (b ? n(c.signed) : `${n(k)} of ${n(c.signed)}`) : "", a ? (c.signed ? k / c.signed : 1) : null)}${step(b ? "now" : "wait", "Checking unsigned commits", "", b ? (t - c.priced) / (c.done - c.priced) : null)}</ul>`;
+    if (c.long) low += `<p class="say">${going || !counted ? c.eta + ". " : ""}You can leave. The result will be at repobankroll.com/${c.repo}</p><div class="btns"><span>Copy link</span></div>`;
+    art = going ? growing(c, t, o) : empty(c, o);
+  }
+  const max = desk ? 540 : 350, z0 = desk ? 150 : c.still || t >= c.done ? 88 : 74; ruler.font = `900 100px Archivo`; const z = Math.min(z0, max / (ruler.measureText(big).width / 100 * 1.13));
+  return `<div class="site ${theme}" style="width:${o.W}px;height:${desk ? 760 : 844}px"><div class="top"><span class="nm">Repo Bankroll</span><span class="tag">What your favorite repos cost in AI tokens</span><span class="nav"><span>Ranking</span><span>How it works</span><span>${theme === "day" ? "Night" : "Day"}</span></span></div><div class="words"><p class="who">${who}</p><p class="big" style="font-size:${z.toFixed(1)}px">${big}</p><p class="cmp">${cmp}</p>${say && `<p class="say">${say}</p>`}${low}</div><div class="art">${art}</div></div>`;
+}
+function put(el, c, t, desk, theme) {
+  const w = desk ? 1280 : 390, h = desk ? 760 : 844, k = Math.min(1, el.clientWidth / w); if (!k) return;
+  el.innerHTML = site(c, t, desk, theme); el.style.height = Math.round(h * k) + "px"; el.firstChild.style.transform = `scale(${k})`; if (!desk && el.clientWidth > 390) el.firstChild.style.left = (el.clientWidth - 390) / 2 + "px";
+}
+let now = "busy", t = 6.5, theme = "day", timer = 0;
+const end = (c) => (c.still ? 0 : c.done + Math.min(2, c.done * .3) );
+function draw() {
+  const c = CASES[now]; put($("#desk"), c, t, true, theme); put($("#phone"), c, t, false, theme);
+  $("#clock").textContent = c.still ? "Doesn't play" : `${Math.min(t, c.done).toFixed(1)} s of ${c.done} s`; $("#time").value = c.still ? 0 : (t / end(c)) * 1000; $("#time").disabled = $("#play").disabled = !!c.still; $("#play").textContent = timer ? "Pause" : "Play";
+  for (const b of $("#cases").children) b.setAttribute("aria-pressed", b.dataset.k === now); $("#about").textContent = c.about; $("#day").setAttribute("aria-pressed", theme === "day"); $("#night").setAttribute("aria-pressed", theme === "night");
+}
+const stop = () => { cancelAnimationFrame(timer); timer = 0; };
+function play() { const c = CASES[now]; if (c.still) return; if (t >= end(c) - .05) t = 0; let last = performance.now(), drawn = 0; const go = (n) => { t = Math.min(end(c), t + (n - last) / 1000 * (c.speed ?? 1)); last = n; if (t >= end(c)) { stop(); return draw(); } timer = requestAnimationFrame(go); if (n - drawn > 45) { drawn = n; draw(); } }; timer = requestAnimationFrame(go); }
+$("#cases").append(...Object.entries(CASES).map(([k, c]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = c.tab; b.dataset.k = k; b.onclick = () => { stop(); now = k; t = 0; draw(); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) play(); draw(); }; return b; }));
+$("#play").onclick = () => { if (timer) stop(); else play(); draw(); }; $("#time").oninput = (e) => { stop(); t = e.target.value / 1000 * end(CASES[now]); draw(); };
+$("#day").onclick = () => { theme = "day"; draw(); }; $("#night").onclick = () => { theme = "night"; draw(); };
+const fig = (id, list, th) => { const box = $(id); if (!box.children.length) for (const [cap, sub] of list) { const f = document.createElement("figure"); f.innerHTML = `<figcaption><b>${cap}</b>${sub}</figcaption><div class="shot phone"></div>`; box.append(f); } list.forEach(([, , k, at, x], i) => put(box.children[i].lastChild, CASES[k], at, false, x ?? th)); };
+const MOMENTS = [["1 second", "We know its size", "busy", 1], ["4 seconds", "The first bills land", "busy", 4], ["8 seconds", "Past the wine bottle", "busy", 8], ["12 seconds", "The final figure", "busy", 12.5]];
+function all() { draw(); fig("#s-day", MOMENTS, "day"); fig("#s-night", MOMENTS, "night"); fig("#s-other", [["In line", "Only when it's crowded", "line", 0, "day"], ["Too big", "Told in about a second", "huge", 0, "night"], ["Wrong name", "Fix it and press again", "wrong", 0, "day"]]); }
+Promise.all([600, 900].map((w) => document.fonts.load(`${w} 20px Archivo`))).finally(all); let wide0 = 0; new ResizeObserver(() => { if (innerWidth !== wide0) { wide0 = innerWidth; all(); } }).observe(document.body);
+</script></body></html>
