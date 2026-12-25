@@ -9,6 +9,7 @@ export type Pulls = Record<string, Record<number, string>>; // repo in lower cas
 // The quick way, which needs a key: ask for exactly the pull requests a repo's unmarked commits name, 100 at a time and four at once. It takes a
 // second or two where search takes minutes, so it is done before a visitor sees a figure. null: not possible now, so search has to do it after all.
 export async function branchesOf(repo: string, prs: number[]): Promise<Record<number, string> | null> {
+  prs = prs.filter((n) => n < 2 ** 31); // GitHub refuses the whole question over one number it can't hold, and anyone can write one in a commit
   if (!process.env.GITHUB_TOKEN || prs.length > 20_000) return null;
   const [owner, name] = repo.split("/"), parts = Array.from({ length: Math.ceil(prs.length / 100) }, (_, i) => prs.slice(i * 100, i * 100 + 100)), out: Record<number, string> = {}; let failed = "";
   await Promise.all(Array.from({ length: 4 }, async () => {

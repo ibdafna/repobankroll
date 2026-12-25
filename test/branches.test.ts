@@ -10,7 +10,8 @@ test("branch names come for just the pull requests asked about, or not at all", 
   }) as any;
   try {
     const old = answer; answer = (n) => (n === 5 ? null : old(n)); // 3 was never merged, 5 is an issue
-    expect(await branchesOf("a/b", [1, 2, 3, 5, 7])).toEqual({ 1: "Codex", 7: "Codex" });
+    expect(await branchesOf("a/b", [1, 2, 3, 5, 7, 99999999999, Infinity])).toEqual({ 1: "Codex", 7: "Codex" });
+    expect(asked).toEqual([5]); expect(await branchesOf("a/b", [1, 7])).toEqual({ 1: "Codex", 7: "Codex" });
     asked.length = 0; await branchesOf("a/b", Array.from({ length: 250 }, (_, i) => i + 1)); expect(asked.sort()).toEqual([100, 100, 50]);
     answer = () => "refuse"; expect(await branchesOf("a/b", [1])).toBeNull();
     delete process.env.GITHUB_TOKEN; expect(await branchesOf("a/b", [1])).toBeNull();
