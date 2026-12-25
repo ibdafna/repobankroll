@@ -1,5 +1,6 @@
 // Squashing a pull request drops its branch name from git, and with it the only mark some tools leave. GitHub still shows it.
 import { toolOfBranchName } from "./detect";
+import { check } from "./limits";
 
 const API = "https://api.github.com/search/issues", GAP = process.env.GITHUB_TOKEN ? 2200 : 6200; // 30 searches a minute with a token, 10 without, and bursts are punished
 export const PREFIXES = ["codex/", "claude/", "cursor/", "copilot/", "devin/"];
@@ -8,8 +9,9 @@ export type Pulls = Record<string, Record<number, string>>; // repo in lower cas
 let next = 0;
 async function ask(q: string, page: number): Promise<{ total_count: number; items: { number: number; repository_url: string; created_at: string }[] }> {
   for (let tries = 0; ; tries++) {
+    check(); // a visitor's scan that is out of time stops here too
     const wait = next - Date.now(); next = Math.max(Date.now(), next) + GAP; if (wait > 0) await Bun.sleep(wait);
-    const r = await fetch(`${API}?per_page=100&sort=created&order=asc&advanced_search=true&page=${page}&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": "repobankroll", Accept: "application/vnd.github+json", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } }).catch(() => null);
+    const r = await fetch(`${API}?per_page=100&sort=created&order=asc&advanced_search=true&page=${page}&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": "repobankroll", Accept: "application/vnd.github+json", ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
     const d: any = r?.ok ? await r.json().catch(() => null) : null;
     if (process.env.TRACE) console.log(new Date().toISOString().slice(11, 19), r?.status, d?.total_count, d?.incomplete_results, d?.items?.length, q.slice(-60), page);
     if (d && !d.incomplete_results) return d;

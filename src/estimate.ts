@@ -89,7 +89,7 @@ export function tokensOf(c: Pick<AgentCommit, "lines" | "squash">): number {
 // out over them. The records show that the number of commits says more about the cost than the lines do. Merges of more than 50 agent commits are imported history, not one change, and stay separate.
 export function tokensPerCommit(commits: AgentCommit[]): number[] {
   const own = commits.map(tokensOf), groups = new Map<number, number[]>();
-  commits.forEach((c, i) => { if (c.pr && !c.squash) groups.set(c.pr, [...(groups.get(c.pr) ?? []), i]); });
+  commits.forEach((c, i) => { if (c.pr && !c.squash) { const g = groups.get(c.pr); if (g) g.push(i); else groups.set(c.pr, [i]); } });
   for (const g of groups.values()) {
     if (g.length > 50) continue;
     const sum = g.reduce((a, i) => a + own[i], 0), lines = g.reduce((a, i) => a + commits[i].lines, 0), k = model.merge;
@@ -125,16 +125,18 @@ export type Detail = Summary & {
   perPr: { count: number; median: number };
   marked: number; likely: Likely | null; checked: boolean; // dollars that carry a mark; the likely rest; whether its unmarked commits were looked at
   shared: { source: string; commits: number } | null;
+  pending: boolean;                                      // branch names, which can change the figure, are not read yet
   effort: number; guessed: number; branchOnly: number;   // dollars resting on an assumed model; commits known only by branch name
 };
 
-export const MONTHS = 24;
 const monthIndex = (d: string) => (+d.slice(0, 4) - 2025) * 12 + +d.slice(5, 7) - 1;
 
 export function estimate(raw: RawScan): Detail {
   const id = raw.repo.toLowerCase(), from = SHARED[id], theirs = new Set(from?.marked), likely = CHECKED.has(id) ? LIKELY.repos[id] ?? null : raw.likely ?? null; // a pasted repo brings its own, from src/unmarked.ts
   if (from) raw = { ...raw, total: Math.max(0, raw.total - from.commits), commits: raw.commits.filter((c) => !theirs.has(c.sha.slice(0, 14))) };
-  const fam = FAMILIES.map(() => 0), months = Array.from({ length: MONTHS }, () => FAMILIES.map(() => 0));
+  // Up to the month of the scan. A commit dated later than that, by a wrong clock, counts in the last one.
+  const last = monthIndex(raw.scannedAt || new Date().toISOString()), slot = (d: string) => Math.max(0, Math.min(last, monthIndex(d)));
+  const fam = FAMILIES.map(() => 0), months = Array.from({ length: last + 1 }, () => FAMILIES.map(() => 0));
   const models = new Map<string, { usd: number; tokens: number; commits: number }>(), tools = new Map<string, number>();
   const prs = new Map<string, Detail["prs"][0]>();
   let usd = 0, tokens = 0, guessed = 0, named = 0, branchOnly = 0;
@@ -146,7 +148,7 @@ export function estimate(raw: RawScan): Detail {
     for (const m of c.det.marks) {
       const d = t * w * dollarsPerToken(m.tool, m.model, month), f = familyOf(m.model, m.tool);
       cost += d; fam[f] += d; if (!m.model) guessed += d;
-      const mi = monthIndex(c.date); if (mi >= 0 && mi < MONTHS) months[mi][f] += d;
+      months[slot(c.date)][f] += d;
       const k = m.model ?? `${m.tool}, model not named`, e = models.get(k) ?? { usd: 0, tokens: 0, commits: 0 };
       e.usd += d; e.tokens += t * w; e.commits += w; models.set(k, e);
       tools.set(m.tool, (tools.get(m.tool) ?? 0) + w);
@@ -160,7 +162,7 @@ export function estimate(raw: RawScan): Detail {
   let low = usd * model.commit.lo, high = usd * model.commit.hi; // eight in ten repos held out of the fit fell inside this
   if (likely) {
     const f = FAMILIES.length - 1; fam[f] += likely.usd; usd += likely.usd; tokens += likely.tokens; low += likely.low * model.commit.lo; high += likely.high * model.commit.hi;
-    for (const [k, share] of Object.entries(likely.months)) { const mi = monthIndex(k); if (mi >= 0 && mi < MONTHS) months[mi][f] += likely.usd * share; }
+    for (const [k, share] of Object.entries(likely.months)) months[slot(k)][f] += likely.usd * share;
     models.set("Likely agent work, no mark", { usd: likely.usd, tokens: likely.tokens, commits: likely.commits });
   }
   const list = [...prs.values()], withPr = list.filter((p) => p.pr).map((p) => p.usd).sort((a, b) => a - b);
@@ -171,6 +173,6 @@ export function estimate(raw: RawScan): Detail {
     models: [...models].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.usd - a.usd).slice(0, 12),
     tools: [...tools].map(([name, commits]) => ({ name, commits })).sort((a, b) => b.commits - a.commits).slice(0, 6),
     prs: list.sort((a, b) => b.usd - a.usd).slice(0, 10), perPr: { count: withPr.length, median: withPr[withPr.length >> 1] ?? 0 },
-    effort: raw.stated, guessed, branchOnly,
+    effort: raw.stated, guessed, branchOnly, pending: !!raw.pending,
   };
 }

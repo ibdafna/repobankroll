@@ -20,6 +20,10 @@ export const check = () => current.getStore()?.stop.signal.throwIfAborted();
 export const more = (minutes: number) => current.getStore()?.clock(minutes);
 export const cap = (n: number, max: number, what: string) => { if (n > max && inGuard()) throw new TooBig(what); };
 
+// Output that is ready is handed over without a break, so whatever reads a lot of it calls this now and then to let the site answer visitors.
+let rested = 0;
+export async function breathe() { if (performance.now() - rested > 20) { await new Promise((r) => setImmediate(r)); rested = performance.now(); } }
+
 function sizeOf(dir: string) {
   let n = 0;
   try { for (const f of readdirSync(dir, { recursive: true }) as string[]) try { n += statSync(`${dir}/${f}`).blocks * 512; } catch {} } catch {}

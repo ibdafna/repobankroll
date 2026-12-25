@@ -2,7 +2,7 @@
 // from the full method; this is the same method with only the classifier that runs here, so it costs nothing and sends nothing out.
 // research/classify/free.py trains it, checks it and writes data/classifier.json. It never says which commit is an agent's.
 import { detect } from "./detect";
-import { isGenerated, run, each } from "./git";
+import { isGenerated, run, each, commitOf } from "./git";
 import { model, sizeFactor, type Likely } from "./estimate";
 import { DATA, type RawScan } from "./scan";
 import { clean } from "./clean";
@@ -33,18 +33,19 @@ export async function score(r: Sampled): Promise<number> {
 }
 
 // Never fetches a missing file one at a time, nor needs .gitattributes (hence the empty tree). A patch too long to be worth reading is skipped.
-const git = (dir: string, args: string[], stdin?: string) => run(["git", "-C", dir, "-c", "core.quotePath=false", ...args], { stdin, timeout: 60_000, max: 64e6, env: { GIT_NO_LAZY_FETCH: "1", GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" } });
+const git = (dir: string, args: string[], stdin?: string, max = 64e6) => run(["git", "-C", dir, "-c", "core.quotePath=false", ...args], { stdin, timeout: 60_000, max, env: { GIT_NO_LAZY_FETCH: "1", GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" } });
 // A random sample of the unmarked commits, read from the copy the scan already made. The same rules as research/classify/sample.ts.
 async function sample(dir: string, counted: Set<string>, per: number, on: (share: number) => void) {
   const edge = new Set(existsSync(dir + "/shallow") ? readFileSync(dir + "/shallow", "utf8").split("\n") : []); // these have no parent here, so git would show the whole project as their change
   let pick: { sha: string; date: string; body: string }[] = [], unmarked = 0;
   // A commit's id is random, so the first ones by id are a fair sample, and the next scan of this repo picks nearly the same.
   const trim = () => { pick = pick.sort((a, b) => (a.sha < b.sha ? -1 : 1)).slice(0, per); };
-  await each(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", "--since=2025-01-01T00:00:00Z", "--format=%x01%H%x02%cs%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
-    const [sha, date, author, ...rest] = rec.split("\x02"), body = rest.join("\x02");
-    if (author === undefined || edge.has(sha) || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) return;
+  const log = await each(["git", "-C", dir, "log", "--no-mailmap", "--no-merges", "--since=2025-01-01T00:00:00Z", "--format=%x01%H%x02%x02%cs%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
+    const r = commitOf(rec); if (!r) return; const { sha, date, author, body } = r;
+    if (edge.has(sha) || counted.has(sha) || /\[bot\]|-bot\b|bot@|dependabot|renovate|github-actions/i.test(author) || /^Revert "|^Merge /.test(body) || detect(author, body)) return;
     unmarked++; pick.push({ sha, date, body: body.slice(0, 20_000) }); if (pick.length > per + 1000) trim();
   });
+  if (log.code) throw new Error("reading the history failed");
   trim();
   const chosen = pick, read = new Map<string, Sampled>(); if (!chosen.length) return { of: 0, got: [] as Sampled[] };
   const raw = await git(dir, ["log", "--no-mailmap", "--no-walk=unsorted", "--stdin", "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H"], chosen.map((x) => x.sha).join("\n") + "\n");
@@ -60,9 +61,9 @@ async function sample(dir: string, counted: Set<string>, per: number, on: (share
   on(0.6); let seen = 0;
   const one = async (x: (typeof chosen)[0]) => {
     const ps = paths.get(x.sha) ?? []; if (!ps.length || ps.length > 400) { seen++; return; }
-    const r = await git(dir, ["show", "--no-mailmap", "--no-renames", "--format=", "--numstat", "-p", "--unified=1", x.sha, "--", ...ps.map((p) => ":(literal)" + p)]); if (r.code) return;
+    const r = await git(dir, ["show", "--no-mailmap", "--no-renames", "--format=", "--numstat", "-p", "--unified=1", x.sha, "--", ...ps.map((p) => ":(literal)" + p)], undefined, 16e6); if (r.code) return;
     const at = r.out.search(/^diff --git /m), files = (at < 0 ? r.out : r.out.slice(0, at)).split("\n").filter(Boolean).map((l) => l.split("\t")).map(([a, d, p]) => [p, a === "-" ? 0 : +a, d === "-" ? 0 : +d]);
-    const diff = (at < 0 ? "" : r.out.slice(at)).split("\n").filter((l) => !/^(index |diff --git|--- |\+\+\+ )/.test(l)).slice(0, 160).map((l) => l.slice(0, 200)).join("\n");
+    const diff = (at < 0 ? "" : r.out.slice(at, at + 1e6)).split("\n").filter((l) => !/^(index |diff --git|--- |\+\+\+ )/.test(l)).slice(0, 160).map((l) => l.slice(0, 200)).join("\n");
     seen++; read.set(x.sha, { message: clean(x.body).slice(0, 2000), diff, files: files.slice(0, 40), lines: files.reduce((a, f) => a + (f[1] as number) + (f[2] as number), 0), date: x.date.slice(0, 7), squash: /\(#\d+\)\s*$/.test(x.body.split("\n", 1)[0]) });
   };
   for (let i = 0; i < chosen.length; i += 6) { await Promise.all(chosen.slice(i, i + 6).map(one)); on(0.6 + (0.4 * seen) / chosen.length); }

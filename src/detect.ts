@@ -81,8 +81,9 @@ export function detect(author: string, message: string): Detection | null {
 
   if (NOT_AUTHORS.test(author)) return null;
   if (AGENT_IDENTITY.test(author)) add(author);
-  for (const line of message.split("\n")) {
-    if (line.length < 6 || line.length > 400) continue;
+  for (const l of message.split("\n")) {
+    if (l.length < 6 || l.length > 400) continue;
+    const line = l.replace(/\s+/g, " "); // long runs of spaces make the patterns below very slow
     const co = line.match(COAUTHOR);
     if (co) {
       if (!NOT_AUTHORS.test(co[1]) && (AGENT_IDENTITY.test(co[1]) || /^(?:gpt-\d|gemini \d|claude (?:opus|sonnet|fable|haiku))/i.test(co[1]))) add(co[1]);

@@ -1,7 +1,7 @@
 // Reads a repo's history since January 2025 and returns every landed commit an agent signed.
 import { detect, toolOfBranch, type Detection } from "./detect";
 import { readFileSync, existsSync } from "node:fs";
-import { spawnGit, cap, check, LIMITS } from "./limits";
+import { spawnGit, cap, check, breathe, LIMITS } from "./limits";
 
 export const SINCE = "2025-01-01";
 export type AgentCommit = {
@@ -15,9 +15,12 @@ const DIRS = "vendor node_modules dist build third_party __snapshots__ .yarn".sp
 const FILES = "*lock *lock.json *lock.yaml *.lockb go.sum *.min.* *.snap *.svg *.ipynb *.pb.* *.map *.csv *.json *.jsonl *_generated* *.generated.* *.gen.*".split(" ");
 const GENERATED = [...DIRS.map((d) => `**/${d}/**`), ...FILES.map((f) => `**/${f}`)].map((g) => `:(exclude,glob,icase)${g}`);
 // The same rule in code. Git tests every entry of a changed folder against every pattern, which takes hours on a folder of 46,000 files.
-const rx = (g: string) => g.replace(/\./g, "\\.").replace(/\*/g, "[^/]*");
-const GENERATED_RE = new RegExp(`(?:^|/)(?:(?:${DIRS.map(rx).join("|")})/.*|${FILES.map(rx).join("|")})$`, "is");
-export const isGenerated = (path: string) => GENERATED_RE.test(path.replace(/^"|"$/g, ""));
+// Plain checks and no regular expression, because someone else chose these names and a long one can make a pattern take minutes.
+const NAMES = FILES.map((f) => { const word = f.replaceAll("*", ""); return !f.startsWith("*") ? (n: string) => n === word : f.endsWith("*") ? (n: string) => n.includes(word) : (n: string) => n.endsWith(word); });
+export function isGenerated(path: string) {
+  const parts = path.replace(/^"|"$/g, "").toLowerCase().split("/"), name = parts.pop()!;
+  return parts.some((d) => DIRS.includes(d)) || NAMES.some((is) => is(name));
+}
 
 export async function run(args: string[], opts: { stdin?: string; timeout?: number; env?: Record<string, string>; max?: number; onLine?: (line: string) => void } = {}) {
   const p = spawnGit(args, opts), dec = new TextDecoder(), parts: string[] = []; let n = 0;
@@ -35,36 +38,44 @@ export async function each(args: string[], onRecord: (rec: string) => void, opts
     for (const part of parts.slice(0, -1)) { held.push(part); const rec = held.join(""); held = []; size = 0; if (open) onRecord(rec); open = true; } // what comes before the first \x01 is not a record
     const last = parts.at(-1)!; held.push(last); size += last.length; cap(size, LIMITS.record, "one commit's size");
   };
-  try { for await (const chunk of p.out) { cap((total += chunk.length), LIMITS.output, "the history's size"); take(dec.decode(chunk, { stream: true })); } } catch (e) { p.kill(); throw e; }
+  try { for await (const chunk of p.out) { cap((total += chunk.length), LIMITS.output, "the history's size"); take(dec.decode(chunk, { stream: true })); await breathe(); } } catch (e) { p.kill(); throw e; }
   take(dec.decode()); if (open) onRecord(held.join(""));
   const code = await p.done; check();
   return { err: await p.err, code };
 }
 const own = (s: string) => Buffer.from(s).toString(); // a copy, so a short piece doesn't keep the whole output in memory
 
+// One commit as git log prints it: id, then `more` (its parents), date, author, message, with \x02 between. A message can hold these marks and pass for a commit
+// of its own, so the first parts must look like what git writes. Only the start and end of a very long message are kept: the marks we read are there.
+const HEAD = /^([0-9a-f]{40}|[0-9a-f]{64})\x02([0-9a-f ]{0,65000})\x02(\d{4}-\d\d-\d\d)\x02/, LONG = 65_536;
+export function commitOf(rec: string) {
+  const h = rec.match(HEAD), at = h ? rec.indexOf("\x02", h[0].length) : -1; if (!h || at < 0) return null;
+  const body = rec.length - at > 2 * LONG ? rec.slice(at + 1, at + LONG) + "\n" + rec.slice(-LONG) : rec.slice(at + 1);
+  return { sha: h[1], parents: h[2], date: h[3], author: rec.slice(h[0].length, Math.min(at, h[0].length + 400)), body };
+}
+
 const clip = (s: string) => (s.length > 400 ? s.slice(0, 200) + s.slice(-200) : s); // the pull request number sits at one end or the other
 const prOf = (s: string) => +(s.match(/\(#(\d+)\)\s*$/)?.[1] ?? s.match(/^(?:Merge pull request|Auto merge of|Rollup merge of) #(\d+)/)?.[1] ?? 0) || null;
 
-type Raw = { sha: string; parents: string[]; date: string; author: string; subject: string; pr: number | null; branchTool: string | null; det: ReturnType<typeof detect>; key: string | null; title?: string };
+type Raw = { sha: string; parents: string[]; date: string; bot: boolean; app: boolean; subject: string; pr: number | null; branchTool: string | null; det: ReturnType<typeof detect>; key: string | null; title?: string };
 
 // Someone is watching a visitor's scan: `found` says how many commits there are and how many an agent signed, then `sized` hands over the signed ones as their sizes are known.
 export type Watch = { found?: (commits: number, signed: number) => void; sized?: (batch: AgentCommit[]) => void };
 export async function readHistory(dir: string, withSizes = true, watch: Watch = {}, pulls: Record<number, string> = {}): Promise<History> {
   const all = new Map<string, Raw>();
   const order: Raw[] = [];
-  // An empty or broken history reads as no commits, as it always has.
-  await each(["git", "-C", dir, "-c", "core.quotePath=false", "log", "--no-mailmap", "--date=short", "--format=%x01%H%x02%P%x02%cd%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
-    const [sha, parents, date, author, ...rest] = rec.split("\x02");
-    if (!author || date < SINCE) return;
-    const body = rest.join("");
+  const log = await each(["git", "-C", dir, "-c", "core.quotePath=false", "log", "--no-mailmap", "--date=short", "--format=%x01%H%x02%P%x02%cd%x02%an <%ae>%x02%B", "HEAD"], (rec) => {
+    const r = commitOf(rec); if (!r || r.date < SINCE) return;
+    const { sha, parents, date, author, body } = r;
     const subject = body.split("\n", 1)[0];
     const c: Raw = {
-      sha: own(sha), parents: parents ? own(parents).split(" ") : [], date: own(date), author: own(author.slice(0, 400)), subject: own(clip(subject)), pr: prOf(subject), branchTool: null, det: detect(author, body),
+      sha: own(sha), parents: parents ? own(parents).split(" ") : [], date: own(date), bot: /\[bot\]|-bot\b|\bbot@/i.test(author) && !detect(author, ""), app: /\[bot\]/.test(author), subject: own(clip(subject)), pr: prOf(subject), branchTool: null, det: detect(author, body),
       key: body.length > 40 ? new Bun.CryptoHasher("sha1").update(author + "\n" + body.replace(/\(cherry picked from.*/g, "").trim()).digest("base64") : null,
     };
     if (c.parents.length > 1 && c.pr) { const t = body.split("\n").slice(1).find((l) => l.trim()); if (t) c.title = own(t.trim().slice(0, 160)); }
     all.set(c.sha, c); order.push(c); cap(order.length, LIMITS.commits, "commits");
   });
+  if (log.code) throw new Error("reading the history failed: " + log.err.slice(0, 200)); // half a history would pass for a small bill
   const titles: Record<number, string> = {};
   // Walk the main line from oldest to newest. What a merge brought in belongs to that pull request.
   const main: Raw[] = [];
@@ -91,11 +102,11 @@ export async function readHistory(dir: string, withSizes = true, watch: Watch = 
   for (const c of order) {
     if (c.parents.length > 1 || shallow.has(c.sha)) continue;
     total++;
-    if (/\[bot\]|-bot\b|\bbot@/i.test(c.author) && !detect(c.author, "")) bots++;
+    if (c.bot) bots++;
     if (/^Revert "/.test(c.subject)) continue;
     let det = c.det;
     c.branchTool ??= (c.pr && pulls[c.pr]) || null; // a squashed pull request: git lost the branch name, GitHub kept it
-    if (!det && c.branchTool && !/\[bot\]/.test(c.author)) det = { marks: [{ tool: c.branchTool, model: null }], evidence: "branch", effort: null };
+    if (!det && c.branchTool && !c.app) det = { marks: [{ tool: c.branchTool, model: null }], evidence: "branch", effort: null };
     if (!det) continue;
     // The same change cherry-picked or rebased twice is counted once.
     if (c.key && dup.has(c.key)) continue;
@@ -171,14 +182,26 @@ export async function clone(repo: string, dir: string, onShare?: (share: number)
   // Git says how far along it is: most of the wait is receiving, the rest is unpacking what it got.
   const onLine = onShare && ((l: string) => { const m = l.match(/^(Receiving objects|Resolving deltas):\s+(\d+)%/); if (m) onShare(m[1][2] === "c" ? +m[2] * 0.008 : 0.8 + +m[2] * 0.002); });
   const r = await run(["git", "-c", "protocol.version=2", "clone", onLine ? "--progress" : "-q", "--bare", "--single-branch", "--no-tags", "--filter=blob:none", `--shallow-since=${SINCE}T00:00:00Z`, `https://github.com/${repo}.git`, dir], { timeout, onLine });
-  if (r.code === 0) return "ok" as const;
+  if (r.code === 0) {
+    if ((await run(["git", "-C", dir, "rev-parse", "-q", "--verify", "HEAD"])).code) return "quiet" as const; // a repo with no commits at all
+    await reachBack(dir); return "ok" as const;
+  }
   if (/shallow info: 4|no commits selected/.test(r.err)) return "quiet" as const; // nothing landed since January 2025
   if (/not found|could not read Username|Authentication/i.test(r.err)) return "missing" as const;
   throw new Error(r.err.slice(0, 300) || "clone timed out");
 }
 
+// The oldest commits copied have no parent here, so git can't tell what they changed and they aren't counted. One more layer behind them fixes that, and is itself too old to count.
+export async function reachBack(dir: string) {
+  if (!existsSync(dir + "/shallow")) return;
+  const r = await run(["git", "-C", dir, "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--deepen=1"], { timeout: 5 * 60_000 });
+  if (r.code) console.log(dir, "oldest commits not counted:", r.err.slice(0, 200));
+}
+
 // How big the codebase is today. Agents read more before they write in a big one, and the estimate allows for it.
 export async function countFiles(dir: string): Promise<number | undefined> {
-  const r = await run(["git", "-C", dir, "ls-tree", "-r", "--name-only", "HEAD"], { timeout: 5 * 60_000 });
-  return r.code === 0 ? r.out.split("\n").filter(Boolean).length || undefined : undefined;
+  // Counted as git lists them, and only up to a million: a tiny repo can be built to list billions.
+  const p = spawnGit(["git", "-C", dir, "ls-tree", "-r", "--name-only", "HEAD"], { timeout: 5 * 60_000 }); let n = 0, bytes = 0;
+  for await (const c of p.out) { for (let i = c.indexOf(10); i >= 0; i = c.indexOf(10, i + 1)) n++; if (n > 1e6 || (bytes += c.length) > 500e6) { p.kill(); break; } await breathe(); }
+  const code = await p.done; check(); return code === 0 || n > 1e6 ? n || undefined : undefined;
 }

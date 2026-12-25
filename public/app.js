@@ -1,6 +1,6 @@
 import { THINGS, climb, compare, esc, height, inch, long, measureWith, num, says, short, sig, skyline, seed, wall } from "/stack.js";
 
-const D = JSON.parse(document.getElementById("data").textContent), rows = D.rows, M = 24;
+const D = JSON.parse(document.getElementById("data").textContent), rows = D.rows, M = Math.max(1, ...rows.map((r) => r.m.length)); // M: months since January 2025
 const $ = (s) => document.querySelector(s), root = document.documentElement, css = (v) => getComputedStyle(root).getPropertyValue(v).trim();
 const dark = () => (root.dataset.theme ? root.dataset.theme === "night" : matchMedia("(prefers-color-scheme: dark)").matches), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const LIVE = typeof DETAILS === "undefined", ORIGIN = LIVE ? location.origin : "https://repobankroll.com"; // false in a snapshot, which has every repo's detail inside it and no server
@@ -53,7 +53,7 @@ function slip(d) {
 }
 const everyone = () => { // the same receipt for all repos together, one line per maker
   const by = new Map(); D.families.forEach((f, i) => by.set(f.maker, (by.get(f.maker) ?? 0) + D.totals.fam[i])); const likely = by.get("No mark"); by.delete("No mark");
-  return { ...ALL, months: Array.from({ length: M }, (_, i) => rows.reduce((a, r) => a + r.m[i].reduce((x, y) => x + y, 0), 0)), models: [...by].map(([name, usd]) => ({ name, usd })).sort((a, b) => b.usd - a.usd), marked: D.totals.marked, likely: { usd: likely, commits: D.totals.likely }, commits: D.totals.commits, signed: D.totals.signed, tokens: D.totals.tokens };
+  return { ...ALL, months: Array.from({ length: M }, (_, i) => rows.reduce((a, r) => a + (r.m[i] ?? []).reduce((x, y) => x + y, 0), 0)), models: [...by].map(([name, usd]) => ({ name, usd })).sort((a, b) => b.usd - a.usd), marked: D.totals.marked, likely: { usd: likely, commits: D.totals.likely }, commits: D.totals.commits, signed: D.totals.signed, tokens: D.totals.tokens };
 };
 function details(d) {
   if (d.all) return [];
@@ -138,13 +138,14 @@ $("#find").onsubmit = async (e) => {
   try {
     // One we know but that isn't in the list, such as a repo with a $0 bill. A pasted repo's old figure shows at once and is checked again.
     const known = await load(repo).catch(() => null);
-    if (known) { show(known); say(""); if (known.added && Date.now() - new Date(known.scannedAt) > 864e5) scanOf(repo, true).then(() => settle(repo, known)).catch(() => {}); return; }
+    if (known) { show(known); say(""); if (known.added && (known.pending || Date.now() - new Date(known.scannedAt) > 864e5)) { if (known.pending) remark(UNREAD); scanOf(repo, true).then((j) => again(repo, known, j)).catch(() => {}); } return; }
     await watch(repo);
   } catch { say("We can't reach the site right now. Check your connection and try again."); } finally { $("#go").disabled = false; }
 };
 
 /* ---------- The wait: the visitor's repo takes over the wall, and its pile grows as we price it ---------- */
 const scanOf = (repo, start) => fetch("/api/scan/" + repo, start ? { method: "POST" } : {}).then((r) => (r.status === 404 && !start ? scanOf(repo, true) : r.json())); /* a server that restarted has forgotten the scan, so it is asked for again */
+const peek = (repo) => fetch("/api/scan/" + repo).then((r) => (r.status === 404 ? { gone: true } : r.json())); // only looks: it never starts a scan
 const nap = (ms) => new Promise((r) => setTimeout(r, ms)), plural = (n, w) => `${num(n)} ${w}${n === 1 ? "" : "s"}`;
 const about = (s) => (s <= 4 ? "A few seconds" : s <= 40 ? `About ${Math.max(5, Math.round(s / 5) * 5)} seconds` : s <= 70 ? "About a minute" : s <= 240 ? "One to four minutes" : "Several minutes");
 let steps; { // built once and then only updated, so a button keeps its focus
@@ -208,18 +209,22 @@ async function watch(repo) {
   if (j.error) { if (!j.state) return refuse(j.error); me.over = true; $("#going").hidden = true; $("#find").hidden = false; $("#ask").textContent = j.why ? "Try another repo" : "Try it again, or another repo"; $("#q").value = repo; $("#heard").textContent = j.error; return stack(); }
   let d; for (let k = 0; !d; k++) { d = await load(j.repo).catch(() => null); if (going !== me) return; if (!d) { if (k > 20) throw 0; await nap(1000); } }
   place(d); show(d); say(""); $("#wall").classList.add("fresh");
-  if (j.recheck) { remark("Still checking its pull requests. They may change this in the next few minutes."); settle(repo, d); }
+  if (d.pending) remark(UNREAD); again(repo, d, j);
+}
+const UNREAD = "We haven't checked its pull requests yet. They may change this figure.";
+function again(asked, d, j) { // a scan of this repo is still running, though there is a figure already
+  if (j.error || (j.state === "done" && !j.recheck)) return; if (j.recheck && shown.repo === d.repo && !going) remark("Still checking its pull requests. They may change this in the next few minutes."); settle(asked, d);
 }
 // The first figure is quick. Branch names take a few seconds more and can change it, so bring in the new figure when they do.
 async function settle(asked, d) {
   const here = (t) => { if (shown.repo === d.repo && !going) remark(t); };
   for (let k = 0; k < 400; k++) {
     await nap(3000);
-    const j = await scanOf(asked).catch(() => null); if (!j || j.recheck || !["done", "failed"].includes(j.state)) continue;
-    const n = await load(d.repo).catch(() => null); if (!n || Math.abs(n.usd - d.usd) < 0.01) return here("");
+    const j = await peek(asked).catch(() => null); if (j?.gone) break; if (!j || j.recheck || !["done", "failed"].includes(j.state)) continue;
+    const n = await load(d.repo).catch(() => null), left = n?.pending ? UNREAD : ""; if (!n || Math.abs(n.usd - d.usd) < 0.01) return here(left);
     place(n); if (shown.repo === n.repo && !going) { const fresh = $("#wall").classList.contains("fresh"); show(n, true); $("#wall").classList.toggle("fresh", fresh); remark(`${n.usd > d.usd ? "Its pull requests show more agent work" : "Its pull requests changed the estimate"}: now ${usd(n.usd)}.`); } return;
   }
-  here("");
+  here(d.pending ? UNREAD : "");
 }
 
 /* ---------- Post it ---------- */

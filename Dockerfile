@@ -9,6 +9,6 @@ COPY assets assets
 COPY src src
 COPY public public
 COPY data data
-ENV PORT=8080 TRUST_PROXY=fly DATA_DIR=/data/repobankroll WORK_DIR=/data/work SCAN_USER=scan
+ENV NODE_ENV=production PORT=8080 TRUST_PROXY=fly DATA_DIR=/data/repobankroll WORK_DIR=/data/work SCAN_USER=scan
 EXPOSE 8080
 CMD ["./start.sh"]

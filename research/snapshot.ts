@@ -17,6 +17,7 @@ const unlink = (s: string) => s.replace(/el\("a", \{ href: gh, target: "_blank",
 const app = await Bun.file(pub + "app.js").text(), replays = await Bun.file(new URL("replays.json", import.meta.url)).text();
 const js = unlink(swap(app, [[`import { THINGS, climb, compare, esc, height, inch, long, measureWith, num, says, short, sig, skyline, seed, wall } from "/stack.js";\n`, ""],
   [/const scanOf = .*\n/.exec(app)![0], `const scanOf = async (repo, start) => { const log = REPLAYS[repo.toLowerCase()]; if (start) { REPLAYS.from = Date.now(); await nap(log[0][0] * 1000); } const t = (Date.now() - REPLAYS.from) / 1000; return log.findLast(([s]) => s <= t)?.[1] ?? log[0][1]; };\n`],
+  [/const peek = .*\n/.exec(app)![0], `const peek = scanOf;\n`],
   [`  if (get(repo)) return open(repo);\n`, `  if (REPLAYS[repo.toLowerCase()]) return watch(repo);\n  if (get(repo)) return open(repo);\n`],
   [`This preview holds the top repos only. The live site scans any public repo.`, `This preview has the top repos and a few recorded scans, such as steipete/CodexBar. The live site scans any public repo.`]]));
 if (/github\.com\/.*href/.test(js) || /^import /m.test(js)) throw new Error("the snapshot can't link out or import");

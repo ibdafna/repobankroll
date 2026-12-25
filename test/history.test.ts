@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { $ } from "bun";
-import { readHistory } from "../src/git";
+import { readHistory, reachBack } from "../src/git";
 import { estimate, runningUsd, FAMILIES, familyOf, tokensOf, tokensPerCommit } from "../src/estimate";
 
 // A small repo with every shape the scanner has to tell apart, cloned the way the scanner clones GitHub.
@@ -81,4 +81,27 @@ test("unmarked work is added to a repo's figure, and borrowed commits are not", 
   expect(e.months.flat().reduce((a, b) => a + b, 0)).toBeCloseTo(l.usd, -2);
   const none = estimate({ ...bare, repo: "nobody/unknown" }); expect(none.usd).toBe(0); expect(none.likely).toBeNull(); expect(none.checked).toBe(false);
   expect(estimate({ ...bare, repo: "anywhere-labs/dsh-desktop", total: 10_000 }).shared?.source).toBe("deepseek-ai/deepseek-harness");
+});
+
+test("the oldest commit since January 2025 counts, though its parent is older", async () => {
+  const src = mkdtempSync(tmpdir() + "/src-"), dst = mkdtempSync(tmpdir() + "/dst-") + "/r.git";
+  const commit = async (n: number, when: string, msg: string) => { await Bun.write(`${src}/a.ts`, "x\n".repeat(n)); await $`git -C ${src} add -A && git -C ${src} -c user.name=Ada -c user.email=ada@example.com commit -q -m ${msg}`.env({ ...process.env, GIT_COMMITTER_DATE: when, GIT_AUTHOR_DATE: when }).quiet(); };
+  await $`git -C ${src} init -q -b main && git -C ${src} config uploadpack.allowFilter true && git -C ${src} config uploadpack.allowAnySHA1InWant true`.quiet();
+  await commit(1, "2023-05-01T12:00:00Z", "older still"); await commit(500, "2024-05-01T12:00:00Z", "old"); await commit(503, "2026-05-01T12:00:00Z", "new\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>");
+  await $`git clone -q --bare --single-branch --no-tags --filter=blob:none --shallow-since=2025-01-01T00:00:00Z file://${src} ${dst}`.quiet();
+  expect((await readHistory(dst)).total).toBe(0);
+  await reachBack(dst); const h = await readHistory(dst);
+  expect([h.total, h.commits.length, h.commits[0].lines]).toEqual([1, 1, 3]);
+});
+test("a history git can't finish reading is an error, not a small bill", async () => {
+  const dir = await fixture(), first = (await $`git -C ${dir} rev-list --max-parents=0 HEAD`.text()).trim();
+  const packs = (await $`ls ${dir}/objects/pack`.text()).split("\n").filter((f) => f.endsWith(".pack")), tmp = mkdtempSync(tmpdir() + "/pack-");
+  await $`mv ${dir}/objects/pack ${tmp}/pack && mkdir ${dir}/objects/pack`; for (const p of packs) await $`git -C ${dir} unpack-objects -q < ${tmp}/pack/${p}`.quiet();
+  await $`rm -f ${dir}/objects/${first.slice(0, 2)}/${first.slice(2)}`;
+  await expect(readHistory(dir)).rejects.toThrow("reading the history failed");
+});
+test("months run up to the scan, past 2026 too", () => {
+  const c = { sha: "a", date: "2027-02-03", subject: "x", pr: null, squash: false, det: { marks: [{ tool: "Claude Code", model: null }], evidence: "tool", effort: null }, lines: 50, files: 1 } as any;
+  const d = estimate({ repo: "a/b", scannedAt: "2027-02-10T00:00:00Z", total: 1, bots: 0, stated: 0, commits: [c] });
+  expect(d.months.length).toBe(26); expect(d.usd).toBeGreaterThan(0); expect(d.months[25].reduce((a, b) => a + b)).toBeCloseTo(d.usd, 6);
 });

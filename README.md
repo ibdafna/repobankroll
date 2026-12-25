@@ -12,7 +12,7 @@ Run `bun install` first. Git is needed too. Settings are environment variables, 
 | Variable | What it does |
 | --- | --- |
 | `PORT`, `HOST` | Where to listen. 3000 and 0.0.0.0 by default |
-| `DATA_DIR` | Where scans are kept. `data` by default. Put it on a disk that lasts |
+| `DATA_DIR` | Where the results of visitors' scans are kept, in `pasted`. `data` by default. Put it on a disk that lasts |
 | `WORK_DIR` | Where repos are copied during a scan. `/tmp` by default. Large repos need several GB |
 | `GITHUB_TOKEN` | Reads star counts and pull request branch names past GitHub's anonymous limit (10 searches a minute, shared by everyone on the same address). Needed in production |
 | `SCAN_USER` | The user git runs as. The Dockerfile sets `scan`, who can write only to `WORK_DIR` and can't read the server's keys. Needs the server to start as root |
@@ -44,7 +44,7 @@ Cards and page heads are cached in memory and dropped when a scan changes the ra
 6. **Estimate the unmarked work** (`research/classify`, `data/unmarked.json`). For each ranked repo, `sample.ts` takes a random sample of the commits step 2 found no mark on. TypeSafe's Jev answers six questions about each one (`jev.py`, needs `TYPESAFE_API_KEY`), and a free word-based classifier combines those answers with the text (`model.py`). `share.py` corrects the flag rate for the classifier's mistakes, by size of change and by repo, using commits from early 2025 as the false-alarm baseline. `shares.py` scales up to all unmarked commits and prices them like marked ones; `publish.py` writes the site's data. The result is a share per repo, never a verdict on a commit. A repo with no mark at all gets a figure only if its whole range is above zero. Repos visitors paste in are checked on the spot by `src/unmarked.ts`, with the part of the classifier that needs no outside service (`free.py` trains it, `live_check.ts` compares it with the published figures: about 0.94 correlation, on average 5 points lower).
 7. **Count borrowed history once** (`data/shared.json`). Four ranked repos grew out of another ranked repo. The commits they share count for the source.
 
-A saved scan holds only what the commits showed. Tokens and dollars are worked out when the server starts, so a new price or a better curve applies without scanning again.
+A ranked repo's saved scan holds only what the commits showed. Tokens and dollars are worked out when the server starts, so a new price or a better curve applies without scanning again. A pasted repo keeps its finished result, and is scanned again when someone opens it a day later.
 
 ## What the numbers are worth
 
@@ -86,7 +86,9 @@ The scan belongs to the server, not to the page. Reloading, or opening the repo'
 Nothing in a repo is ever run. A scan makes a bare copy with no working files, reads it with git and deletes it. Only `github.com/owner/name` is fetched, over https, and the name is checked before git sees it.
 
 - Limits on each visitor's scan are in `src/limits.ts`. Over any of them, git and its helpers are killed and the copy is deleted. `src/bulk.ts` is not held to them.
+- The limits stop git, not our own code, and a clock can't fire while that code is busy. So anything that reads commit messages, names or paths has to stay quick however long or odd they are. `test/hostile.test.ts` checks that.
+- Only the finished result of a pasted repo is kept, a few KB, and it replaces the last one in one step.
 - Git is first in line to be ended if the Machine runs out of memory, ahead of the site.
-- Each address gets 10 scans an hour and 2 at a time. A /64 of IPv6 counts as one address. Another site can't start a scan from a visitor's browser.
+- Each address gets 10 scans an hour, one running and one waiting. A /64 of IPv6 counts as one address. Another site can't call the scan address from a visitor's browser, but it can send them to `/owner/repo`, which scans that repo as theirs.
 - The ranking holds only the repos in `data/top.json`, because anyone can forge agent commits in a repo of their own. A pasted repo gets its own page, images and the place it would take.
 - Not covered: a flood from many addresses can still fill the queue, so new visitors would wait. Everything already scanned keeps working. `SCANS=off` is the switch for that.
