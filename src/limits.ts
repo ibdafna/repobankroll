@@ -1,7 +1,7 @@
 // A visitor picks what git reads here, so a scan runs inside limits: how long it takes, how much disk and memory it uses, how much it may say.
 // Only visitors' scans are held to them (`guarded`). src/bulk.ts reads repos we chose, some of them huge.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { readdirSync, statSync, statfsSync } from "node:fs";
+import { readdir, stat, statfs } from "node:fs/promises"; // a busy disk can take seconds to answer, and the site must not wait for it
 
 const GB = 1e9, env = (k: string, d: number) => +(process.env[k] ?? d);
 export const LIMITS = {
@@ -24,18 +24,19 @@ export const cap = (n: number, max: number, what: string) => { if (n > max && in
 let rested = 0;
 export async function breathe() { if (performance.now() - rested > 20) { await new Promise((r) => setImmediate(r)); rested = performance.now(); } }
 
-function sizeOf(dir: string) {
+async function sizeOf(dir: string) {
   let n = 0;
-  try { for (const f of readdirSync(dir, { recursive: true }) as string[]) try { n += statSync(`${dir}/${f}`).blocks * 512; } catch {} } catch {}
+  try { for (const f of (await readdir(dir, { recursive: true })) as string[]) try { n += (await stat(`${dir}/${f}`)).blocks * 512; } catch {} } catch {}
   return n;
 }
-export const freeDisk = (dir: string) => { const s = statfsSync(dir); return s.bavail * s.bsize; };
+export const freeDisk = async (dir: string) => { const s = await statfs(dir); return s.bavail * s.bsize; };
 
 export async function guarded<T>(dir: string, disk: string, work: () => Promise<T>): Promise<T> {
-  if (freeDisk(disk) < LIMITS.free + LIMITS.disk) throw new Error("the disk is nearly full"); // room for this scan before it starts
+  if ((await freeDisk(disk)) < LIMITS.free + LIMITS.disk) throw new Error("the disk is nearly full"); // room for this scan before it starts
   const stop = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined;
   const clock = (minutes: number) => { clearTimeout(timer); timer = setTimeout(() => stop.abort(new TooBig("time")), minutes * 60_000); };
-  const watch = setInterval(() => { if (sizeOf(dir) > LIMITS.disk || freeDisk(disk) < LIMITS.free) stop.abort(new TooBig("disk")); }, 500);
+  let looking = false;
+  const watch = setInterval(async () => { if (looking) return; looking = true; try { if ((await sizeOf(dir)) > LIMITS.disk || (await freeDisk(disk)) < LIMITS.free) stop.abort(new TooBig("disk")); } catch {} looking = false; }, 500);
   clock(LIMITS.minutes);
   try { return await current.run({ stop, clock }, work); }
   catch (e) { throw stop.signal.aborted ? stop.signal.reason : e; }

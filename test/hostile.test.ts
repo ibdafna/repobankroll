@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { detect } from "../src/detect";
 import { commitOf, isGenerated } from "../src/git";
-import { tokensPerCommit } from "../src/estimate";
+import { estimate, tokensPerCommit } from "../src/estimate";
 
 // Someone else wrote every message, name and path a scan reads. Reading them must stay quick, or one repo stops the site for everyone.
 const quick = (f: () => unknown) => { const t = performance.now(); f(); expect(performance.now() - t).toBeLessThan(500); };
@@ -21,4 +21,9 @@ test("a message can't pass for a commit of its own", () => {
 test("generated files are told apart by name and folder", () => {
   for (const p of ["package-lock.json", "a/yarn.lock", "go.sum", "x/go.sum", "a/b.min.js", "Vendor/a.ts", "a/dist/b/c.ts", "a.pb.go", "x_generated_y.ts", "a/B.SVG", "a.generated.ts", ".yarn/x"]) expect([p, isGenerated(p)]).toEqual([p, true]);
   for (const p of ["a.ts", "distx/a.ts", "a/build", "my-go.sum", "src/min.ts", "vendor", "lock/a.ts", "a.snapx"]) expect([p, isGenerated(p)]).toEqual([p, false]);
+});
+test("one stray mark doesn't bill a repo for a weak guess", () => {
+  const c = (sha: string) => ({ sha, date: "2026-05-01", subject: "x", pr: null, squash: false, det: { marks: [{ tool: "Codex", model: null }], evidence: "branch", effort: null }, lines: 10, files: 1 }) as any;
+  const of = (n: number, low: number) => estimate({ repo: "a/b", scannedAt: "2026-06-01T00:00:00Z", total: 100, bots: 0, stated: 0, commits: Array.from({ length: n }, (_, i) => c("s" + i)), likely: { commits: 20, of: 90, share: 0.2, usd: 98, low, high: 200, tokens: 1e6, months: { "2026-05": 1 } } }).likely?.usd ?? 0;
+  expect([of(1, 0), of(2, 0), of(3, 0), of(1, 5)]).toEqual([0, 0, 98, 98]);
 });

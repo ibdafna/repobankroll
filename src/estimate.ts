@@ -132,10 +132,12 @@ export type Detail = Summary & {
 const monthIndex = (d: string) => (+d.slice(0, 4) - 2025) * 12 + +d.slice(5, 7) - 1;
 
 export function estimate(raw: RawScan): Detail {
-  const id = raw.repo.toLowerCase(), from = SHARED[id], theirs = new Set(from?.marked), likely = CHECKED.has(id) ? LIKELY.repos[id] ?? null : raw.likely ?? null; // a pasted repo brings its own, from src/unmarked.ts
+  const id = raw.repo.toLowerCase(), from = SHARED[id], theirs = new Set(from?.marked), found = CHECKED.has(id) ? LIKELY.repos[id] ?? null : raw.likely ?? null; // a pasted repo brings its own, from src/unmarked.ts
   if (from) raw = { ...raw, total: Math.max(0, raw.total - from.commits), commits: raw.commits.filter((c) => !theirs.has(c.sha.slice(0, 14))) };
   // Up to the month of the scan. A commit dated later than that, by a wrong clock, counts in the last one.
   const last = monthIndex(raw.scannedAt || new Date().toISOString()), slot = (d: string) => Math.max(0, Math.min(last, monthIndex(d)));
+  // With fewer than three marked commits, the unmarked work counts only when its whole range is above zero: one stray mark must not bill someone for a guess.
+  const likely = found && (found.low > 0 || raw.commits.length >= 3) ? found : null;
   const fam = FAMILIES.map(() => 0), months = Array.from({ length: last + 1 }, () => FAMILIES.map(() => 0));
   const models = new Map<string, { usd: number; tokens: number; commits: number }>(), tools = new Map<string, number>();
   const prs = new Map<string, Detail["prs"][0]>();

@@ -75,7 +75,7 @@ test("a maker's own tool counts as that maker's even when the model is missing",
 
 test("unmarked work is added to a repo's figure, and borrowed commits are not", async () => {
   const { estimate, LIKELY, FAMILIES } = await import("../src/estimate");
-  const id = Object.keys(LIKELY.repos)[0], l = LIKELY.repos[id], bare = { repo: id, scannedAt: "", total: l.of, bots: 0, stated: 0, commits: [] };
+  const id = Object.keys(LIKELY.repos).find((r) => LIKELY.repos[r].low > 0)!, l = LIKELY.repos[id], bare = { repo: id, scannedAt: "", total: l.of, bots: 0, stated: 0, commits: [] };
   const e = estimate(bare);
   expect(e.usd).toBeCloseTo(l.usd, 2); expect(e.marked).toBe(0); expect(e.fam[FAMILIES.length - 1]).toBeCloseTo(l.usd, 2);
   expect(e.months.flat().reduce((a, b) => a + b, 0)).toBeCloseTo(l.usd, -2);

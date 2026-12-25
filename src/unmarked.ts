@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 type Words = Record<string, [number, number]>; // word -> how rare it is, what it says
 type Classifier = { message: Words; diff: Words; num: { mean: number[]; sd: number[]; coef: number[] }; bias: number; found: number[]; false: number[]; wave: Record<string, number>; perToken: Record<string, number> };
 let loaded: { message: Map<string, [number, number]>; diff: Map<string, [number, number]>; c: Classifier } | null | undefined;
-async function classifier() {
+export async function classifier() {
   if (loaded !== undefined) return loaded;
   const f = Bun.file(`${DATA}/classifier.json.gz`); if (!(await f.exists())) return (loaded = null);
   const c: Classifier = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(await f.bytes())));

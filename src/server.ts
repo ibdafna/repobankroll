@@ -3,10 +3,10 @@ import { addScan, getEntry, getRanked, isRanked, row, TOP_COUNT } from "./store"
 import { FAMILIES, model, LIKELY, runningUsd } from "./estimate";
 import { SITE, HEADLINES, cardSvg, frontSvg, homeSvg, badgeSvg, png } from "./card";
 import { short, long, height, compare, num } from "../public/stack.js";
-import { findLikely } from "./unmarked";
+import { findLikely, classifier } from "./unmarked";
 import { TooBig, LIMITS } from "./limits";
-import { SINCE } from "./git";
-import { gzipSync } from "bun";
+import { SINCE, run } from "./git";
+import { gzipSync, gunzipSync } from "bun";
 
 // One visitor's scan, and what the page shows while it runs. Everything below `ip` stays here.
 type Job = {
@@ -155,15 +155,20 @@ async function renderHtml() {
 const headlineOf = (v: string | null) => (v && +v >= 1 && +v <= HEADLINES ? Math.floor(+v) : undefined); // headlines count from 1 in an address
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "Cache-Control": "no-store" } });
 
+// Pages are kept zipped. The few visitors that can't read that, mostly small preview bots, get them plain.
+const html200 = (req: Request, b: Uint8Array, h: Record<string, string>) => { if (/\bgzip\b|\*/.test(req.headers.get("accept-encoding") ?? "")) return new Response(b as any, { headers: h }); const { "Content-Encoding": _, ...plain } = h; return new Response(gunzipSync(b as any) as any, { headers: plain }); };
+// The first use of git and of the classifier reads them from a cold disk. That happens here, before anyone is waiting.
+if (OPEN) { const g = await run(["git", "version"]); if (g.code) console.error("git doesn't start:", g.err); await classifier(); }
+
 const server = Bun.serve({
   port: +(process.env.PORT ?? 3000), hostname: process.env.HOST ?? "0.0.0.0", development: false,
   error(e) { console.error(e); return new Response("Something went wrong here. Try again in a minute.", { status: 500 }); },
   async fetch(req, srv) {
     const url = new URL(req.url), path = url.pathname;
-    const HTML = { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin",
+    const HTML = { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Vary": "Accept-Encoding", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin",
       "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
     const ip = addressOf((PROXY_HEADER && req.headers.get(PROXY_HEADER)) || srv.requestIP(req)?.address || ""), busy = (s: number) => new Response("Too many requests. Try again in a minute.", { status: s, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
-    const page = async (repo?: string, front?: number) => { const b = await shell(ip, originOf(req, url), repo, front); return b ? new Response(b as any, { headers: HTML }) : busy(429); };
+    const page = async (repo?: string, front?: number) => { const b = await shell(ip, originOf(req, url), repo, front); return b ? html200(req, b, HTML) : busy(429); };
     if (path === "/") return page();
     // The images social sites show, and the README badge. All follow the latest scan.
     const PNG = { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" }, host = originOf(req, url).replace(/^https?:\/\//, "");
@@ -184,6 +189,7 @@ const server = Bun.serve({
       return img ? new Response(img as any, { headers: PNG }) : busy(503);
     }
     if (/^\/(app\.js|stack\.js|style\.css|favicon\.svg|fonts\/[\w-]+\.woff2)$/.test(path)) { const f = Bun.file(pub + path.slice(1)); if (await f.exists()) return new Response(f, { headers: { "Cache-Control": path.startsWith("/fonts") ? "public, max-age=31536000, immutable" : "no-cache" } }); }
+    if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /api/\n"); // search engines run a page's code, and must not start scans
     const m = path.match(/^\/api\/(repo|scan)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})$/);
     if (m && m[3] !== "." && m[3] !== "..") {
       const repo = `${m[2]}/${m[3]}`, key = repo.toLowerCase();
@@ -208,7 +214,7 @@ const server = Bun.serve({
     }
     // A repo's own address, such as /openclaw/openclaw: the page opens on that repo, and posting the link shows its card.
     const p = path.match(/^\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})\/?$/);
-    if (p && !["api", "card", "front", "badge", "fonts"].includes(p[1]) && p[2] !== "." && p[2] !== ".." && req.method === "GET") return page(`${p[1]}/${p[2]}`, headlineOf(url.searchParams.get("front")));
+    if (p && !["api", "card", "front", "badge", "fonts"].includes(p[1]) && p[2] !== "." && p[2] !== ".." && ["GET", "HEAD"].includes(req.method)) return page(`${p[1]}/${p[2]}`, headlineOf(url.searchParams.get("front")));
     return new Response("Not found", { status: 404 });
   },
 });

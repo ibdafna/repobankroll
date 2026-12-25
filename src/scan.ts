@@ -3,6 +3,7 @@ import { clone, readHistory, countFiles, type AgentCommit, type Watch } from "./
 import { anyPulls, pullsWith, PREFIXES, type Pulls } from "./branches";
 import type { Likely } from "./estimate";
 import { guarded, check, more as extend } from "./limits";
+import { rm } from "node:fs/promises";
 import { rmSync, readdirSync, readFileSync, renameSync, existsSync } from "node:fs";
 
 export type RawScan = { repo: string; scannedAt: string; total: number; bots: number; stated: number; commits: AgentCommit[]; titles?: Record<number, string>; files?: number; likely?: Likely | null; about?: About; pending?: boolean }; // files: in the codebase today; about: for a pasted repo; pending: branch names, which can change the figure, are not read yet
@@ -55,7 +56,7 @@ export async function scan(repo: string, on: Progress = {}, known?: Record<numbe
     const { pending, ...same } = raw; return same;
   };
   try { return first ? await guarded(dir, disk, work) : await work(); }
-  finally { rmSync(dir, { recursive: true, force: true }); }
+  finally { await rm(dir, { recursive: true, force: true }).catch((e) => console.error(dir, "not deleted:", String(e))); }
 }
 export const hasScan = (repo: string) => existsSync(file(repo));
 export function* allScans(): Generator<RawScan> {
