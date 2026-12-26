@@ -17,7 +17,7 @@ type Job = {
   share?: number;                                   // how far the copying or the checking is, 0 to 1
   why?: "missing" | "big"; error?: string; recheck?: boolean; // recheck: there is a figure, and branch names may still change it
   refresh?: boolean;                                // nobody asked for it: a saved figure is a day old and is checked again in the background
-  ip?: string; began?: number; facts?: Promise<void>; info?: any;
+  ip?: string; asked: number; began?: number; read?: number; facts?: Promise<void>; info?: any;
 };
 const jobs = new Map<string, Job>(), queue: Job[] = [], WORKERS = +(process.env.SCAN_WORKERS ?? 2), LATER = 2; // LATER: copies kept at once for a second look, on top of the scans
 const OPEN = process.env.SCANS !== "off", HOURLY = +(process.env.SCANS_PER_HOUR ?? 1500); // SCANS=off stops new scans and leaves the rest of the site up
@@ -40,7 +40,7 @@ async function lookUp(job: Job) {
   } else await c?.body?.cancel();
   if (over(job)) drop(job);
 }
-const drop = (job: Job) => { const i = queue.indexOf(job); if (i >= 0) queue.splice(i, 1); forget(job); };
+const drop = (job: Job) => { const i = queue.indexOf(job); if (i >= 0) { queue.splice(i, 1); note(job); } forget(job); }; // one that had already started is noted where it ends
 const forget = (job: Job) => setTimeout(() => { for (const [k, j] of jobs) if (j === job) jobs.delete(k); }, 3600_000).unref();
 // About how long a scan takes, from its number of commits: small ones are mostly overhead, giants slow down. `pace` is how this server has been doing against that.
 let pace = 1;
@@ -60,13 +60,13 @@ function pump() {
         let one: unknown;
         const raw = await scan(job.repo, {
           copying: (x) => { job.share = Math.max(job.share ?? 0, x); },
-          found: (commits, signed) => { job.commits = commits; job.signed = signed; job.priced = job.usd = 0; job.share = 1; job.state = "pricing"; },
+          found: (commits, signed) => { job.commits = commits; job.signed = signed; job.priced = job.usd = 0; job.share = 1; job.state = "pricing"; job.read = Date.now(); },
           sized: (batch, r) => { job.priced! += batch.length; job.usd! += runningUsd(r, batch); },
           checking: (x) => { job.state = "checking"; job.share = x; },
         }, undefined, async (r) => {
           await store(r); one = r; shown = true; job.recheck = !!r.pending && rechecks < LATER; job.state = "done";
           if (job.commits) pace = Math.min(5, Math.max(0.3, pace * 0.8 + 0.2 * ((Date.now() - job.began!) / 1000 / usual(job.commits))));
-          free();
+          free(); note(job);
           if (job.recheck) rechecks++;
           return job.recheck;
         }, findLikely, job.info && { stars: job.info.stargazers_count ?? 0, lang: job.info.language ?? null, about: job.info.description ?? null });
@@ -76,13 +76,18 @@ function pump() {
         console.error(job.repo, e); if (shown) return;
         if (e instanceof TooBig) fail(job, "big", "It ran past what one scan may use here."); else fail(job, undefined, "Try again in a few minutes.");
       }
-      finally { if (job.recheck) rechecks--; job.recheck = false; free(); forget(job); }
+      finally { if (job.recheck) rechecks--; job.recheck = false; free(); forget(job); if (!shown) note(job); }
     })();
   }
 }
+// One line a scan for the log: how long it waited, copied and priced. Never who asked for it.
+function note(job: Job) {
+  const s = (a?: number, b?: number) => (a && b ? ((b - a) / 1000).toFixed(1) + "s" : "-"), now = Date.now();
+  console.log(`scan ${job.repo} ${job.refresh ? "refresh" : "pasted"}: ${job.state}${job.why ? " (" + job.why + ")" : ""}, ${job.commits ?? "?"} commits, waited ${s(job.asked, job.began ?? now)}, copied ${s(job.began, job.read ?? now)}, priced ${s(job.read, now)}`);
+}
 // What the page is told. ahead: scans that finish or start before this one; wait: about how many seconds until it starts.
 function tell(job: Job) {
-  const { ip, began, facts, info, refresh, ...open } = job; if (job.state !== "waiting") return open;
+  const { ip, asked, began, read, facts, info, refresh, ...open } = job; if (job.state !== "waiting") return open;
   const i = queue.indexOf(job), left = [...active].map((j) => Math.max(1, (j.eta ?? 10) - (Date.now() - (j.began ?? Date.now())) / 1000)), before = queue.slice(0, Math.max(0, i)).map((j) => j.eta ?? 10);
   return { ...open, ahead: i + active.size, wait: Math.round([...left, ...before].reduce((a, x) => a + x, 0) / WORKERS) };
 }
@@ -93,7 +98,8 @@ function limiter(max: number, ms: number) {
   setInterval(() => { for (const [k, v] of seen) if (Date.now() - v.from >= ms) seen.delete(k); }, Math.min(ms, 300_000)).unref();
   return (k: string) => { const now = Date.now(), v = seen.get(k); if (!v || now - v.from >= ms) { seen.set(k, { n: 1, from: now }); return true; } return ++v.n <= max; };
 }
-const mayScan = limiter(10, 3600_000), mayRefresh = limiter(10, 3600_000), anyoneMayScan = limiter(HOURLY, 3600_000), mayDraw = limiter(120, 60_000), mayBuild = limiter(120, 60_000);
+const mayScan = limiter(10, 3600_000), mayRefresh = limiter(10, 3600_000), anyoneMayScan = limiter(HOURLY, 3600_000), anyoneMayRefresh = limiter(HOURLY / 2, 3600_000), // so refreshes always leave half for new repos
+  mayDraw = limiter(120, 60_000), mayBuild = limiter(120, 60_000);
 // Trust only the header the proxy in front sets: a visitor can send any header, and a forged one would dodge the limits.
 // One home or server usually holds a whole /64 of IPv6 addresses, so those count as one.
 export function addressOf(ip: string) {
@@ -219,12 +225,12 @@ const server = Bun.serve({
         if (!OPEN) return json({ error: "New scans are paused for now. Every repo already scanned still works." }, 503);
         // Opening a repo with an old figure asks for a refresh. The visitor didn't ask for a scan, so it never counts against theirs: when there are enough already, the old figure stands.
         const refresh = !!known, mine = [...jobs.values()].filter((j) => j.ip === ip && !over(j) && !!j.refresh === refresh).length;
-        if (refresh && (mine || queue.length >= 20 || !mayRefresh(ip) || !anyoneMayScan("all"))) return json({ repo: known.repo, state: "done" });
+        if (refresh && (mine || queue.length >= 20 || !mayRefresh(ip) || !anyoneMayRefresh("all") || !anyoneMayScan("all"))) return json({ repo: known.repo, state: "done" });
         if (queue.length >= 200) return json({ error: "Many scans are waiting. Try again in a few minutes." }, 503);
         if (!refresh && mine >= 2) return json({ error: "Two of your scans are still running. Try again when one is done." }, 429);
         if (!refresh && !mayScan(ip)) return json({ error: "That is ten scans in an hour. Try again later." }, 429);
         if (!refresh && !anyoneMayScan("all")) return json({ error: "Many people are scanning right now. Try again in a few minutes." }, 503);
-        const j: Job = { repo: known?.repo ?? repo, state: "waiting", ip, refresh }; jobs.set(key, j); j.facts = lookUp(j).catch((e) => console.error(j.repo, "not looked up:", String(e))); const at = refresh ? -1 : queue.findIndex((x) => x.refresh); if (at < 0) queue.push(j); else queue.splice(at, 0, j); pump(); // what someone pasted goes before every refresh
+        const j: Job = { repo: known?.repo ?? repo, state: "waiting", ip, refresh, asked: Date.now() }; jobs.set(key, j); j.facts = lookUp(j).catch((e) => console.error(j.repo, "not looked up:", String(e))); const at = refresh ? -1 : queue.findIndex((x) => x.refresh); if (at < 0) queue.push(j); else queue.splice(at, 0, j); pump(); // what someone pasted goes before every refresh
         await Promise.race([j.facts, Bun.sleep(1500)]); // so the first answer already says how big it is, or that it can't be read
         return json(tell(j), 202);
       }
