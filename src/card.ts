@@ -1,18 +1,18 @@
-// The share images, 1200 by 630: a repo's pile of bills, or its front page. Social sites show one when someone posts a link. Also the README badge.
+// The share images, 1200 by 630: a repo's check, or its front page. Social sites show one when someone posts a link. Also the README badge.
 import { renderAsync } from "@resvg/resvg-js";
 import opentype from "opentype.js";
-import { esc, num, short, long, height, compare, wall, measureWith } from "../public/stack.js";
+import { esc, num, short, long, inWords, press, pressed, ribs, waves, signature, rosette, digits, codes, measureWith } from "../public/check.js";
 
 export const SITE = process.env.SITE_NAME ?? "Repo Bankroll";
 const A = new URL("../assets/", import.meta.url).pathname;
-const FONTS = { wide: ["archivo-wide-900.ttf", "ArchivoWide"], mid: ["archivo-mid-900.ttf", "ArchivoMid"], six: ["archivo-600.ttf", "ArchivoSix"], nine: ["archivo-900.ttf", "ArchivoNine"], anton: ["anton.ttf", "AntonNews"], news: ["newsreader-600.ttf", "NewsSix"] } as const;
+const FONTS = { typed: ["courier-700.ttf", "CourierCheck"], sans: ["franklin-500.ttf", "FranklinCheck"], bank: ["grenze-700.ttf", "GrenzeCheck"], press: ["league.ttf", "LeagueCheck"], anton: ["anton.ttf", "AntonNews"], news: ["newsreader-600.ttf", "NewsSix"] } as const;
 type Font = keyof typeof FONTS;
 const metric = Object.fromEntries(Object.entries(FONTS).map(([k, [f]]) => [k, opentype.loadSync(A + f)])) as Record<Font, opentype.Font>;
 // Measuring text is slow and a layout asks for the same words again and again, so each is measured once and scaled.
 const seen = new Map<string, number>();
 const advance = (font: Font, t: string, size: number) => { const k = font + t; let w = seen.get(k); if (w === undefined) { if (seen.size > 5000) seen.clear(); seen.set(k, (w = metric[font].getAdvanceWidth(t, 1000) / 1000)); } return w * size; };
-measureWith((w: number, size: number, t: string) => advance(w >= 700 ? "nine" : "six", t, size));
-const DAY: Record<string, string> = { wall: "#ff6a2b", floor: "#f4530f", rule: "#1c0b02", obj: "#d8440a", obj2: "#b93503", bill: "#cff3d3", edge: "#14603a", side: "#7cc796", band: "#fff3cf", gap: "#ff6a2b" }, INK = "#1c0b02";
+measureWith((t: string) => advance("press", t, 1));
+const COVER = "#10483a", PAPER = "#f8ccd3", LACE = "#eba9b5", INK = "#1a2350", RED = "#c2102c", BLUE = "#1c46b0"; // the same as in style.css
 
 // Letters set closer or wider by `track` ems, as in the page's CSS.
 const width = (font: Font, t: string, size: number, track = 0) => advance(font, t, size) + track * size * Math.max(0, t.length - 1);
@@ -27,7 +27,7 @@ function wrap(font: Font, t: string, size: number, room: number, track = 0): str
 }
 const frame = (inner: string, bg: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="${bg}"/>${inner}</svg>`;
 
-export type CardInput = { repo: string; usd: number; rank: number; of: number; pasted?: boolean; host: string; months: number[] };
+export type CardInput = { repo: string; usd: number; rank: number; of: number; pasted?: boolean; host: string; months: number[]; payee: string; commits: number; tokens: number; date: string };
 const AIR = [[-150, 26, 58, -22, 12], [-122, -46, 44, 16, -12], [128, -52, 50, 24, -14]], FLOOR = 72;
 const cut = (font: Font, t: string, size: number, room: number) => { if (width(font, t, size) <= room) return t; while (t && width(font, t + "...", size) > room) t = t.slice(0, -1); return t + "..."; };
 // A repo's name in one line, or in two broken at a slash, a hyphen or the like. What still does not fit is cut.
@@ -36,33 +36,27 @@ function nameLines(font: Font, repo: string, size: number, room: number): string
   let at = 0; for (const m of repo.matchAll(/[/\-_.]/g)) if (width(font, repo.slice(0, m.index + 1), size) <= room) at = m.index + 1;
   return at ? [repo.slice(0, at), cut(font, repo.slice(at), size, room)] : [cut(font, repo, size, room)];
 }
-// The type on the left, top to bottom: whose bill, how tall, what that compares with, the money on a paper strap, the small print.
-function stackSvg(who: string[], name: string, key: string, usd: number, strap: string, say: string, foot: string) {
-  const L = 48, ground = 630 - FLOOR, art = wall(usd, name, key, { W: 1200, H: 630, x0: 680, x1: 1092, room: ground - 60, floor: FLOOR, sw: 156, lab: 20, edge: 40, air: AIR })
-    .replace(/^<svg[^>]*>/, `<g color="${INK}">`).replace(/<\/svg>$/, "</g>").replace(/currentColor/g, INK).replace(/var\(--rule\)"/g, `${DAY.rule}" stroke-opacity=".28"`).replace(/var\(--(\w+)\)/g, (_, k) => DAY[k])
-    .replace(/font-weight="(\d+)"/g, (_, w) => `font-family="${FONTS[+w >= 700 ? "nine" : "six"][1]}"`);
-  const big = height(usd), tight = big.includes("44") ? -.012 : -.055; // two wide 4s run into each other
-  const set = (most: number) => {
-    const out: string[] = []; let y = 0;
-    for (const l of who) { y += 40; out.push(text("nine", l, L, y - 10, 34, INK)); }
-    const bs = fit("wide", big, most, 586, tight); y += 14 + bs * .735; out.push(text("wide", big, L - bs * .03, y, bs, INK, { track: tight })); y += bs * .1 + 18;
-    const cmp = compare(usd) + ".", cs = [52, 48, 44].find((z) => wrap("mid", cmp, z, 586, -.03).length < 3) ?? 40; for (const l of wrap("mid", cmp, cs, 586, -.03)) { y += cs * 1.02; out.push(text("mid", l, L, y - cs * .2, cs, INK, { track: -.03 })); }
-    const ss = fit("nine", strap, 42, 554), sh = ss * 1.52; y += 16; out.push(`<rect x="${L}" y="${y.toFixed(1)}" width="${(width("nine", strap, ss) + 32).toFixed(1)}" height="${sh.toFixed(1)}" fill="${DAY.bill}"/>`, text("nine", strap, L + 16, y + sh * .5 + ss * .345, ss, "#0c2417")); y += sh + 12;
-    for (const l of wrap("six", say, 28, 586)) { y += 35; out.push(text("six", l, L, y - 8, 28, INK)); }
-    return { out, y };
-  };
-  // The big figure gives way when a long name takes a second line. What is left over goes above and below, a little more below.
-  const { out, y } = [214, 196, 178, 160].map(set).find((x) => x.y <= ground - 46) ?? set(140), top = Math.max(26, (ground - y) * .45);
-  const fs = fit("nine", foot, 26, 590);
-  return frame(art + `<g transform="translate(0 ${top.toFixed(1)})">${out.join("")}</g>` + text("nine", foot, L, ground + FLOOR / 2 + fs * .34, fs, INK), DAY.wall);
+type Check = { who: string[]; no: string; date: string; payee: string; usd: number; memo: string; months: number[]; codes: string; address: string };
+function checkSvg(c: Check) {
+  const L = 70, R = 1130, out: string[] = [], rule = (x1: number, x2: number, y: number) => out.push(`<path d="M${x1} ${y}H${x2}" stroke="${INK}" stroke-width="2"/>`), amount = long(c.usd);
+  c.who.forEach((l, i) => out.push(text("typed", l, L, c.who.length > 1 ? 82 + i * 38 : 108, c.who.length > 1 ? 34 : fit("typed", l, 42, 740), INK))); rule(L, 830, 130);
+  if (c.no) out.push(text("typed", c.no, R, 92, fit("typed", c.no, 42, 270), INK, { anchor: "end" })); out.push(text("typed", c.date, R, 128, 24, INK, { anchor: "end" }));
+  out.push(text("sans", "Pay to the", L, 192, 20, INK), text("sans", "order of", L, 215, 20, INK), text("typed", c.payee, 180, 213, fit("typed", c.payee, 38, 490), INK)); rule(180, 676, 226);
+  out.push(`<rect x="701" y="153" width="428" height="82" fill="${PAPER}" stroke="${INK}" stroke-width="3"/>`, text("typed", amount, R - 18, 215, fit("typed", amount, 66, 394), INK, { anchor: "end" }));
+  const p = press(inWords(c.usd), R - L, 158, 136, 2); out.push(pressed(p, "ribs", L, 252 + (158 - p.height) / 2, FONTS.press[1]));
+  out.push(text("bank", SITE, L - 2, 476, 56, INK), text("typed", c.memo, L, 512, fit("typed", c.memo, 23, 566), INK)); rule(L, 640, 524);
+  out.push(`<path transform="translate(682 418) scale(.995 1.2)" d="${signature(c.months)}" fill="none" stroke="${BLUE}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`); rule(690, R, 524);
+  out.push(text("sans", c.address, R, 552, fit("sans", c.address, 24, 440), INK, { anchor: "end" }));
+  const d = digits(c.codes, 22); out.push(`<path transform="translate(${L} 554)" d="${d.d}" fill="${INK}"/>`);
+  return frame(`<defs>${waves("waves", LACE)}${ribs("ribs", RED)}<clipPath id="paper"><rect x="30" y="30" width="1140" height="570"/></clipPath></defs><g clip-path="url(#paper)"><rect x="30" y="30" width="1140" height="570" fill="${PAPER}"/><rect x="30" y="30" width="1140" height="570" fill="url(#waves)"/><path d="${rosette(c.months, 620, 320, 330)}" fill="none" stroke="${LACE}" stroke-width="1.1"/></g>${out.join("")}`, COVER);
 }
-const address = (c: { host: string; repo: string }) => (width("nine", `${c.host}/${c.repo}`, 24) <= 740 ? `${c.host}/${c.repo}` : c.host);
+const address = (c: { host: string; repo: string }) => (width("sans", `${c.host}/${c.repo}`, 24) <= 560 ? `${c.host}/${c.repo}` : c.host);
 export function cardSvg(c: CardInput) {
-  const name = c.repo.split("/")[1], some = c.usd > 0;
-  return stackSvg(nameLines("nine", c.repo, 34, 590), name, c.repo, c.usd, some ? `About ${short(c.usd)} in AI tokens` : "Handwritten, as far as we can tell", some ? `Our estimate since January 2025, in $1 bills.${!c.pasted ? ` Number ${num(c.rank)} of ${num(c.of)} repos.` : c.rank <= c.of ? ` Would be number ${num(c.rank)} in GitHub's top ${num(c.of)}.` : ""}` : "No commit since January 2025 looks like an AI agent's work.", address(c));
+  const some = c.usd > 0;
+  return checkSvg({ who: width("typed", c.repo, 34) <= 740 ? [c.repo] : nameLines("typed", c.repo, 34, 740), no: some && c.rank <= c.of ? `No. ${num(c.rank)}` : "", date: c.date, payee: c.payee, usd: c.usd, memo: some ? "AI tokens since January 2025, estimate" : "No sign of an AI agent since 2025", months: c.months, codes: codes(some ? c.rank : 0, c.commits, c.tokens), address: address(c) });
 }
-export type HomeInput = { total: number; repos: number; host: string };
-export const homeSvg = (h: HomeInput) => stackSvg([`GitHub's ${num(h.repos)} top repos`], "Their AI bill", "all", h.total, `About ${short(h.total)} in AI tokens`, "Our estimate of what their AI agents used since January 2025. How tall is yours?", h.host);
+export type HomeInput = { total: number; repos: number; host: string; months: number[]; payee: string; commits: number; tokens: number; date: string };
+export const homeSvg = (h: HomeInput) => checkSvg({ who: [`GitHub's ${num(h.repos)} top repos`], no: "", date: h.date, payee: h.payee, usd: h.total, memo: "AI tokens since January 2025, estimate", months: h.months, codes: codes(h.repos, h.commits, h.tokens), address: h.host });
 
 /* ---------- The front page ---------- */
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -109,7 +103,7 @@ export function frontSvg(c: CardInput, n: number) {
   return frame(`<rect width="1200" height="74" fill="#e8121f"/>${text("anton", `The ${SITE}`, 40, 57, 54, "#fff", { track: -.01 })}${text("news", address(c), 1160, 46, fit("news", address(c), 25, 620), "#fff", { anchor: "end" })}${out.join("")}<g transform="translate(820 74)"><clipPath id="p"><rect width="380" height="556"/></clipPath><g clip-path="url(#p)">${halftone(c.months, 380, 556, c.usd)}</g></g>`, "#f4f4f1");
 }
 
-export const png = async (svg: string) => (await renderAsync(svg, { font: { fontFiles: Object.values(FONTS).map(([f]) => A + f), loadSystemFonts: false, defaultFontFamily: "ArchivoSix" }, fitTo: { mode: "original" } })).asPng();
+export const png = async (svg: string) => (await renderAsync(svg, { font: { fontFiles: Object.values(FONTS).map(([f]) => A + f), loadSystemFonts: false, defaultFontFamily: "FranklinCheck" }, fitTo: { mode: "original" } })).asPng();
 
 // A README badge in the usual flat style. The widths follow Verdana at 11px, which is what badges are drawn in.
 const V: Record<string, number> = { " ": 3.9, $: 7, ".": 3.6, ",": 3.6, K: 7.6, M: 8.6, A: 7.5, I: 4.2 };
@@ -119,7 +113,7 @@ export function badgeSvg(usd: number | null) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" role="img" aria-label="${left}: ${esc(right)}"><title>${left}: ${esc(right)}</title>
 <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
 <clipPath id="r"><rect width="${w}" height="20" rx="3" fill="#fff"/></clipPath>
-<g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#555"/><rect x="${lw}" width="${rw}" height="20" fill="${usd === null ? "#9f9f9f" : usd <= 0 ? "#14603a" : "#d8440a"}"/><rect width="${w}" height="20" fill="url(#s)"/></g>
+<g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#555"/><rect x="${lw}" width="${rw}" height="20" fill="${usd === null ? "#9f9f9f" : usd <= 0 ? "#14603a" : "#c2102c"}"/><rect width="${w}" height="20" fill="url(#s)"/></g>
 <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
 <text x="${lw / 2}" y="15" fill="#010101" fill-opacity=".3">${left}</text><text x="${lw / 2}" y="14">${left}</text>
 <text x="${lw + rw / 2}" y="15" fill="#010101" fill-opacity=".3">${esc(right)}</text><text x="${lw + rw / 2}" y="14">${esc(right)}</text></g></svg>`;

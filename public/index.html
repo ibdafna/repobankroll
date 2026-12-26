@@ -7,65 +7,56 @@
 <meta name="color-scheme" content="light dark">
 <!--META-->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/league.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
 </head>
 <body>
-<a class="skip" href="#ranking">Skip to the ranking</a>
-<div id="wall">
-  <header class="top">
-    <a class="name" href="/">__SITE__</a>
-        <nav><a href="#ranking">Ranking</a><a href="#method">How it works</a><button type="button" id="theme"></button></nav>
-  </header>
-  <section class="hero" aria-label="The pile">
-    <div class="words">
-      <h1 aria-live="polite"><span class="who" id="who"></span> <span class="tall" id="tall"></span> <span class="cmp" id="cmp"></span></h1>
-      <p class="say" id="say"></p>
-      <div id="going" hidden></div>
-      <form id="find" role="search">
-        <label for="q" id="ask">Paste any public GitHub repo</label>
-        <div class="field"><input id="q" name="q" type="text" list="repos" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/repo or a link"><button type="submit" id="go">Stack it</button></div>
-        <datalist id="repos"></datalist>
-        <p id="status" role="status" aria-live="polite"></p>
-      </form>
-      <p class="acts" id="acts" hidden><a class="btn" href="#share">Post this pile</a><button type="button" class="btn" id="another">Try another repo</button><button type="button" class="btn" id="all">Back to all repos</button></p>
-      <p class="note" id="note" role="status"></p>
-      <p class="heard" id="heard" role="status"></p>
-      <p class="fine" id="fine"></p>
+<a class="skip" href="#ranking">Skip to the register</a>
+<div id="desk">
+  <header class="top"><a class="home" href="/">__SITE__</a><nav><a href="#ranking">Register</a><a href="#method">How it is estimated</a><button type="button" id="theme"></button></nav></header>
+  <h1 class="heard" id="title" aria-live="polite"></h1>
+  <form id="find" class="paper check" role="search">
+    <svg class="lace" viewBox="0 0 1184 540" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="1184" height="540" fill="url(#waves)"/><path id="lace" fill="none" stroke="var(--lace)" stroke-width="1.1"/></svg>
+    <div class="r1">
+      <div class="who"><label for="q">Paste any public GitHub repo</label><div class="field"><input id="q" class="typed" name="q" type="text" list="repos" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/repo or a link"><button type="submit" id="go">Write the check</button></div><datalist id="repos"></datalist><p id="status" role="status" aria-live="polite"></p></div>
+      <div class="no typed"><b id="no"></b><span id="date"></span></div>
     </div>
-    <div class="art" id="art"></div>
+    <div class="r2"><span>Pay to the <br>order of</span><div class="typed" id="payee"></div><div class="typed" id="amount"></div></div>
+    <div id="words"></div>
+    <div class="r4"><div><div class="bank">__SITE__</div><div class="typed" id="memo"></div></div><div><svg id="sig" viewBox="0 0 450 90" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke"/></svg><p id="span"></p></div></div>
+    <svg id="micr" height="22" aria-hidden="true"><path fill="currentColor"/></svg>
+  </form>
+  <section id="voucher" class="paper" aria-label="What the check is for">
+    <p class="note" id="note" role="status"></p>
+    <div id="going" hidden></div>
+    <dl id="paid"></dl>
+    <dl id="facts"></dl>
+    <div class="acts"><a class="btn main" id="post" href="#share">Post this check</a><button type="button" class="btn" id="all">All repos</button></div>
   </section>
+  <p class="heard" id="heard" role="status"></p>
 </div>
 
 <main>
-  <section id="bill" aria-labelledby="bill-h">
-    <h2 id="bill-h"></h2>
-    <div class="till">
-      <div class="printer"><div class="slot"></div><div class="feed" id="feed"></div></div>
-      <div id="share"></div>
-    </div>
+  <section id="bill" aria-labelledby="share-h">
+    <h2 id="share-h">Post it</h2>
+    <div id="share"></div>
     <div id="more-d"></div>
-  </section>
-
-  <section id="skyline" aria-labelledby="sky-h">
-    <div class="sky"><h2 id="sky-h">The skyline</h2><p id="sky-p"></p></div>
-    <div id="sky-art"></div>
   </section>
 
   <section id="ranking" aria-labelledby="rank-h">
     <div class="bar">
-      <h2 id="rank-h">The ranking</h2>
+      <h2 id="rank-h">The register</h2>
       <label class="filter" for="f">Filter<input id="f" type="search" autocomplete="off" spellcheck="false"></label>
-      <fieldset id="sort" aria-label="Rank by">
+      <fieldset id="sort" aria-label="Order by">
         <label><input type="radio" name="sort" value="cost" checked><span>Cost</span></label>
         <label><input type="radio" name="sort" value="stars"><span>Stars</span></label>
         <label><input type="radio" name="sort" value="share"><span>Agent share</span></label>
       </fieldset>
     </div>
-    <div class="cols" aria-hidden="true"><span></span><span>Repo</span><span></span><span class="r">Height in $1 bills</span><span class="r">Estimated cost</span><span class="r">Agent commits</span><span class="r">Rank by stars</span></div>
+    <div class="cols" aria-hidden="true"><span>No.</span><span>Repo</span><span>Check, estimated</span><span>Total so far</span><span>Agent commits</span><span>Rank by stars</span></div>
     <ol id="rows"></ol>
-    <p id="none" hidden>No repo here matches. Paste it at the top of the page to see its bill.</p>
+    <p id="none" hidden>No repo here matches. Paste it on the check to see its bill.</p>
     <button type="button" class="btn" id="more">Show 50 more</button>
   </section>
 
@@ -92,6 +83,7 @@
     <p id="foot"></p>
   </section>
 </main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="waves" width="28" height="7" patternUnits="userSpaceOnUse"><path d="M-7 3.5Q0 -1 7 3.5T21 3.5T35 3.5" fill="none" stroke="var(--lace)" stroke-width=".9"/></pattern><pattern id="red" width="4" height="4.4" patternUnits="userSpaceOnUse"><rect width="4" height="3.1" fill="var(--press)"/></pattern><pattern id="blue" width="4" height="4.4" patternUnits="userSpaceOnUse"><rect width="4" height="3.1" fill="var(--pen)"/></pattern></defs></svg>
 <script id="data" type="application/json">__DATA__</script>
 <script src="/app.js" type="module"></script>
 </body>

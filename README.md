@@ -27,7 +27,10 @@ Run `bun install` first. Git is needed too. Settings are environment variables, 
 
 Every repo has its own address, `/owner/repo`. Opening it shows that repo, and scans it first if it is new. Posting it shows a share card.
 
+The page is a check (`public/check.js` draws it for both the page and the share images). It is made out to the model maker with the most marked work, "and others" when any of the money belongs to someone else. The signature and the rosette are the repo's monthly spend; the digits along the bottom are its rank, the commits read and its tokens in millions. While a repo is scanned the amount climbs, and the signature is drawn once the figure stands. A repo that can't be read gets VOID and the reason.
+
 - `/card/owner/repo.png`: the 1,200 by 630 card social sites show for that address, drawn on the server (`src/card.ts`, fonts in `assets/`). `/card.png` is the home page's card.
+- `/front/owner/repo.png?h=1` to `h=4`: the same bill as a newspaper front page. Posting it uses `/owner/repo?front=1`.
 - `/badge/owner/repo.svg`: a README badge showing the repo's cost.
 - An opened repo has a share panel: the card, a post to edit with a few lines to choose from, buttons for X, Bluesky, LinkedIn, Threads, Reddit and Hacker News, copy, download, the device's own share sheet on phones, and the badge's Markdown.
 

@@ -2,7 +2,7 @@ import { scan } from "./scan";
 import { addScan, getEntry, getRanked, isRanked, row, TOP_COUNT } from "./store";
 import { FAMILIES, model, LIKELY, runningUsd } from "./estimate";
 import { SITE, HEADLINES, cardSvg, frontSvg, homeSvg, badgeSvg, png } from "./card";
-import { short, long, height, compare, num } from "../public/stack.js";
+import { short, long, inWords, payee, num } from "../public/check.js";
 import { findLikely, classifier } from "./unmarked";
 import { TooBig, LIMITS } from "./limits";
 import { SINCE, run } from "./git";
@@ -121,16 +121,15 @@ const shells = new Map<string, Uint8Array>(), cards = new Map<string, Uint8Array
 const remember = <T>(m: Map<string, T>, k: string, v: T) => { if (m.size > 600) m.delete(m.keys().next().value!); m.set(k, v); return v; };
 const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 // What a social site shows when someone posts a link: title, line and picture, for the home page or one repo.
-// `front` is the headline to show when someone posts the front page instead of the pile of bills. It has its own address, so sites keep the two apart.
+// `front` is the headline to show when someone posts the front page instead of the check. It has its own address, so sites keep the two apart.
 function meta(origin: string, repo?: string, front?: number) {
   const all = getRanked(), e = repo ? getEntry(repo) : undefined, url = origin + (e ? "/" + e.repo : repo ? "/" + repo : "/") + (e && front ? `?front=${front}` : "");
   const title = e ? (e.usd > 0 ? `${e.repo}: an estimated ${short(e.usd)} in AI tokens` : `${e.repo}: $0 in AI tokens`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: what your favorite repos cost in AI tokens`;
-  const pile = (usd: number) => `Stacked in $1 bills, that's ${height(usd)}${usd >= 15 ? " high" : ""}. ${compare(usd)}.`;
   const line = e
-    ? e.usd > 0 ? `${pile(e.usd)} ${!e.added ? `Number ${num(e.rank)} of ${num(all.length)} repos. ` : e.rank <= all.length ? `That would be number ${num(e.rank)} among GitHub's top ${num(all.length)}. ` : ""}What did yours cost?` : `No commit since January 2025 looks like an AI agent's work. What did yours cost?`
-    : `Paste any public GitHub repo to see what its AI agents cost, stacked in $1 bills.`;
+    ? e.usd > 0 ? `${sentence(inWords(e.usd))}, to ${payee(FAMILIES, e.fam)}, for its AI tokens since January 2025. ${!e.added ? `Number ${num(e.rank)} of ${num(all.length)} repos. ` : e.rank <= all.length ? `That would be number ${num(e.rank)} among GitHub's top ${num(all.length)}. ` : ""}What did yours cost?` : `No commit since January 2025 looks like an AI agent's work. What did yours cost?`
+    : `Paste any public GitHub repo to see what its AI agents cost, written out as a check.`;
   const img = origin + (e ? (front ? `/front/${e.repo}.png?h=${front}&v=${Math.round(e.usd)}` : `/card/${e.repo}.png?v=${Math.round(e.usd)}`) : "/card.png?v=" + Math.round(all.reduce((x, y) => x + y.usd, 0)));
-  const alt = e ? (front ? `A newspaper front page about ${e.repo}'s AI bill` : `${e.repo}'s AI bill as a pile of $1 bills: ${height(e.usd)}. ${compare(e.usd)}.`) : title;
+  const alt = e ? (front ? `A newspaper front page about ${e.repo}'s AI bill` : `A check from ${e.repo} for ${long(e.usd)}, an estimate of what its AI tokens cost`) : title;
   const tags: [string, string][] = [["og:type", "website"], ["og:site_name", SITE], ["og:url", url], ["og:title", title], ["og:description", line], ["og:image", img], ["og:image:type", "image/png"], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", alt]];
   const names: [string, string][] = [["description", line], ["twitter:card", "summary_large_image"], ["twitter:title", title], ["twitter:description", line], ["twitter:image", img], ["twitter:image:alt", alt]];
   return [...tags.map(([k, v]) => `<meta property="${k}" content="${attr(v)}">`), ...names.map(([k, v]) => `<meta name="${k}" content="${attr(v)}">`), ...(e && front ? [] : [`<link rel="canonical" href="${attr(url)}">`])].join("\n");
@@ -153,6 +152,7 @@ async function renderHtml() {
   };
   return (await Bun.file(pub + "index.html").text()).replaceAll("__SITE__", SITE).replace("__DATA__", () => JSON.stringify({ ...data, site: SITE, headlines: HEADLINES }).replace(/</g, "\\u003c"));
 }
+const sentence = (t: string) => t[0].toUpperCase() + t.slice(1), dated = (iso: string) => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long" }), perMonth = (m: number[][]) => m.map((x) => x.reduce((a, b) => a + b, 0));
 const headlineOf = (v: string | null) => (v && +v >= 1 && +v <= HEADLINES ? Math.floor(+v) : undefined); // headlines count from 1 in an address
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -186,7 +186,8 @@ const server = Bun.serve({
     const PNG = { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" }, host = originOf(req, url).replace(/^https?:\/\//, "");
     if (path === "/card.png") {
       const all = getRanked(), key = "|home|" + host; if (!cards.has(key) && !underway.has(key) && !mayDraw(ip)) return busy(429);
-      const img = await image(key, () => homeSvg({ total: all.reduce((a, e) => a + e.usd, 0), repos: all.length, host }));
+      const img = await image(key, () => homeSvg({ total: all.reduce((a, e) => a + e.usd, 0), repos: all.length, host, payee: payee(FAMILIES, FAMILIES.map((_, f) => all.reduce((a, e) => a + e.fam[f], 0))), commits: all.reduce((a, e) => a + e.commits, 0), tokens: all.reduce((a, e) => a + e.tokens, 0), date: dated(all.reduce((a, e) => (e.scannedAt > a ? e.scannedAt : a), "")),
+        months: all.reduce((a: number[], e) => { perMonth(e.months).forEach((v, i) => (a[i] = (a[i] ?? 0) + v)); return a; }, []) }));
       return img ? new Response(img as any, { headers: PNG }) : busy(503);
     }
     const c = path.match(/^\/(card|front|badge)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})\.(png|svg)$/);
@@ -195,7 +196,7 @@ const server = Bun.serve({
       if (c[1] === "badge") return new Response(badgeSvg(e ? e.usd : null), { headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600, s-maxage=3600" } });
       if (!e) return new Response("Not scanned yet", { status: 404 });
       const h = c[1] === "front" ? headlineOf(url.searchParams.get("h")) ?? 1 : 0, key = `${e.repo}|${h}|${e.usd}|${e.rank}|${host}`;
-      const card = { repo: e.repo, usd: e.usd, rank: e.rank, of: getRanked().length, pasted: e.added, host, months: e.months.map((m) => m.reduce((a, b) => a + b, 0)) };
+      const card = { repo: e.repo, usd: e.usd, rank: e.rank, of: getRanked().length, pasted: e.added, host, months: perMonth(e.months), payee: payee(FAMILIES, e.fam), commits: e.commits, tokens: e.tokens, date: dated(e.scannedAt) };
       if (!cards.has(key) && !underway.has(key) && !mayDraw(ip)) return busy(429);
       const img = await image(key, () => (h ? frontSvg(card, h - 1) : cardSvg(card)));
       return img ? new Response(img as any, { headers: PNG }) : busy(503);
