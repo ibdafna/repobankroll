@@ -6,6 +6,7 @@ import { short, long, height, compare, num } from "../public/stack.js";
 import { findLikely, classifier } from "./unmarked";
 import { TooBig, LIMITS } from "./limits";
 import { SINCE, run } from "./git";
+import { elsewhere } from "./home";
 import { gzipSync, gunzipSync } from "bun";
 
 // One visitor's scan, and what the page shows while it runs. Everything below `ip` stays here.
@@ -175,6 +176,7 @@ const server = Bun.serve({
   error(e) { console.error(e); return new Response("Something went wrong here. Try again in a minute.", { status: 500 }); },
   async fetch(req, srv) {
     const url = new URL(req.url), path = url.pathname;
+    const home = elsewhere(url, process.env.PUBLIC_URL); if (home) return new Response(null, { status: ["GET", "HEAD"].includes(req.method) ? 301 : 308, headers: { Location: home, "Cache-Control": "public, max-age=3600" } });
     const HTML = { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Vary": "Accept-Encoding", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin",
       "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
     const ip = addressOf((PROXY_HEADER && req.headers.get(PROXY_HEADER)) || srv.requestIP(req)?.address || ""), busy = (s: number) => new Response("Too many requests. Try again in a minute.", { status: s, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });

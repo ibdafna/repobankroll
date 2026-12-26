@@ -21,7 +21,7 @@ Run `bun install` first. Git is needed too. Settings are environment variables, 
 | `SCAN_MINUTES`, `SCAN_DISK_GB`, `SCAN_MEMORY_GB`, `DISK_FREE_GB` | What one visitor's scan may use: 6 minutes to the first figure, 3 GB of disk, 1 GB for each git process, and never the last 3 GB of the disk |
 | `TRUST_PROXY` | `fly` on Fly, `cloudflare` behind Cloudflare: which proxy header names the visitor, so the limit of 10 scans an hour applies per visitor. Only the named proxy's header is trusted |
 | `SITE_NAME` | The name on the page, the share cards and the posts. `Repo Bankroll` by default |
-| `PUBLIC_URL` | The site's public address, such as `https://example.com`, for share links and card images. Without it, the address comes from the request and the proxy's `X-Forwarded-Proto` |
+| `PUBLIC_URL` | The site's public address, such as `https://example.com`, for share links and card images. Any other host name is redirected there. Without it, the address comes from the request and the proxy's `X-Forwarded-Proto` |
 
 ## Sharing
 
