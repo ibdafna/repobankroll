@@ -3,7 +3,7 @@
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), num = (n) => Math.round(n).toLocaleString("en-US");
 export const sig = (x, n = 3) => (x ? +x.toPrecision(n) : 0);
 export const long = (x) => (x >= 100 ? "$" + num(sig(x)) : x > 0 ? "$" + x.toFixed(2) : "$0");
-export const short = (x) => (x >= 999500 ? "$" + sig(x / 1e6) + "M" : long(x)), tight = (x) => (x >= 1e4 && x < 999500 ? "$" + sig(x / 1e3) + "K" : short(x)); // in a sentence; where every letter counts
+export const short = (x) => (sig(x) >= 1e6 ? "$" + sig(sig(x) / 1e6) + "M" : long(x)), tight = (x) => (sig(x) >= 1e4 && sig(x) < 1e6 ? "$" + sig(sig(x) / 1e3) + "K" : short(x)); // in a sentence; where every letter counts
 let ems = () => 0; // how wide text is in the press type, in ems: by the page's canvas or the server's font file
 export const measureWith = (f) => { ems = f; };
 
@@ -20,7 +20,7 @@ export function payee(families, fam) {
   const by = new Map(); families.forEach((f, i) => { if (fam[i] > 0) by.set(f.maker, (by.get(f.maker) ?? 0) + fam[i]); });
   if (!by.size) return "No one";
   const known = [...by].filter(([k]) => k !== "Maker unknown" && k !== "No mark").sort((a, b) => b[1] - a[1]);
-  return !known.length ? "Maker not known" : known[0][0] === "Other makers" ? "Other model makers" : known[0][0] + (by.size > 1 ? " and others" : "");
+  return !known.length ? "Maker unknown" : known[0][0] === "Other makers" ? "Other model makers" : known[0][0] + (by.size > 1 ? " and others" : "");
 }
 
 // Words as a check protector presses them, as large as the space allows. A second or third line has to earn its place by making them clearly larger.
@@ -35,6 +35,7 @@ export const ribs = (id, color) => `<pattern id="${id}" width="4" height="4.4" p
 
 // The signature: one loop a month, as tall as that month's spend. 450 wide, on a line at 88.
 export function signature(months) {
+  if (!months.some((v) => v > 0)) return "M0 0"; // nothing spent, so nobody signs
   const top = Math.max(...months, .01), dx = 372 / Math.max(1, months.length), y = 88, f = (v) => v.toFixed(1); let x = 26, d = "M4 84C10 60 20 58 26 88";
   for (const v of months) { const h = 5 + 74 * Math.sqrt(v / top); d += `C${f(x + dx * 1.2)} ${f(y - h * .35)} ${f(x + dx * 1.35)} ${f(y - h * 1.12)} ${f(x + dx * .72)} ${f(y - h)}C${f(x + dx * .2)} ${f(y - h * .86)} ${f(x + dx * .35)} ${y + 1} ${f(x + dx)} ${y}`; x += dx; }
   return d + `C${f(x + 14)} 86 ${f(x + 26)} 70 ${f(x + 44)} 66`;

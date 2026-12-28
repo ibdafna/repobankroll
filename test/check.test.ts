@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { digits, inWords, long, measureWith, payee, press, signature } from "../public/check.js";
+import { digits, inWords, long, short, tight, measureWith, payee, press, signature } from "../public/check.js";
 import { FAMILIES } from "../src/estimate";
 
 test("the words say what the figure says", () => {
@@ -11,7 +11,7 @@ test("a check names the maker with the most marked work, and never calls it the 
   expect(payee(FAMILIES, fam({}))).toBe("No one");
   expect(payee(FAMILIES, fam({ OpenAI: 5 }))).toBe("OpenAI");
   expect(payee(FAMILIES, fam({ OpenAI: 5, Anthropic: 9, "No mark": 100 }))).toBe("Anthropic and others");
-  expect(payee(FAMILIES, fam({ "No mark": 100 }))).toBe("Maker not known");
+  expect(payee(FAMILIES, fam({ "No mark": 100 }))).toBe("Maker unknown");
   expect(payee(FAMILIES, fam({ "Other makers": 3 }))).toBe("Other model makers");
 });
 test("the amount fits its line, whatever it is", () => {
@@ -19,4 +19,10 @@ test("the amount fits its line, whatever it is", () => {
   for (const u of [0, .5, 12.34, 777, 777777, 1.23e6, 77.7e6]) for (const [w, n] of [[300, 3], [1100, 2]]) { const p = press(inWords(u), w, 170, 118, n); expect(p.height).toBeLessThanOrEqual(171); expect(p.lines.join(" ")).toBe(inWords(u).toUpperCase()); for (const l of p.lines) expect(l.length * .37 * p.size).toBeLessThanOrEqual(w); }
   expect(signature([]).includes("NaN")).toBe(false); expect(signature([0, 0]).includes("NaN")).toBe(false);
   expect(digits("c0123456789c a1a", 22).d.length).toBeGreaterThan(1000);
+});
+test("a figure reads the same however it is written", () => {
+  for (const x of [0, 4.68, 99.996, 1290.4, 9995, 39922.25, 999_499, 999_500, 9_995_000, 15_194_023]) {
+    const n = +long(x).replace(/[$,]/g, ""), back = (t: string) => +t.replace(/[$,KM]/g, "") * (t.endsWith("M") ? 1e6 : t.endsWith("K") ? 1e3 : 1);
+    expect(back(short(x))).toBeCloseTo(n, 2); expect(back(tight(x))).toBeCloseTo(n, 2);
+  }
 });

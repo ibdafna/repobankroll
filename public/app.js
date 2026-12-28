@@ -18,23 +18,23 @@ const ALL = { all: true, repo: `GitHub's ${num(D.totals.top)} top repos`, usd: D
 const sums = (m) => m.map((x) => (Array.isArray(x) ? x.reduce((a, b) => a + b, 0) : x)), ranked = (d) => d.usd > 0 && d.rank && d.rank <= Math.max(D.totals.repos, d.added ? 0 : d.rank);
 const NEVER = "No commit since January 2025 looks like an AI agent's work.";
 let shown = ALL, going = null, face = null; // going: the scan the visitor is watching, if any. face: what the check says now
-const faceOf = (d) => ({ repo: d.all ? "" : d.repo, no: !d.all && ranked(d) ? `No. ${num(d.rank)}` : "", date: new Date(d.scannedAt).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long" }), payee: payee(D.families, d.fam), amount: usd(d.usd), words: inWords(d.usd), ink: "red",
-  memo: d.usd <= 0 ? "No sign of an AI agent since 2025" : d.all ? `AI tokens, top ${num(D.totals.top)} repos, estimate` : "AI tokens since January 2025, estimate", months: sums(d.months), codes: codes(d.all ? D.totals.repos : ranked(d) ? d.rank : 0, d.commits, d.tokens) });
+const faceOf = (d) => ({ repo: d.all ? "" : d.repo, no: !d.all && !d.added && ranked(d) ? `No. ${num(d.rank)}` : "", date: new Date(d.scannedAt).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long" }), payee: payee(D.families, d.fam), amount: usd(d.usd), words: inWords(d.usd), ink: "red",
+  memo: d.usd <= 0 ? "No sign of AI agents since Jan 2025" : d.all ? `AI tokens, top ${num(D.totals.top)} repos, estimate` : "AI tokens since January 2025, estimate", months: sums(d.months), codes: codes(d.all ? D.totals.repos : ranked(d) ? d.rank : 0, d.commits, d.tokens) });
 const put = (id, t) => { const n = $(id); if (n.textContent !== t) n.textContent = t; };
 function fill(f = face, fresh) { // write what has changed; fresh: ink it in, as when a check is first written
   const w = $("#words").clientWidth, was = fresh ? {} : fill.was ?? {}; face = f; if (!f || !w) return; const small = w < 640, moved = was.w !== w;
-  put("#no", f.no); put("#date", f.date); put("#payee", f.payee); put("#amount", f.amount); put("#memo", f.memo); put("#span", f.months ? `Monthly spend, Jan 2025 to ${monthOf(f.months.length - 1)}` : "");
+  put("#no", f.no); put("#date", f.date); put("#payee", f.payee); put("#amount", f.amount); put("#memo", f.memo); put("#span", f.months?.some((m) => m > 0) ? `Monthly spend, Jan 2025 to ${monthOf(f.months.length - 1)}` : "");
   if (moved || was.words !== f.words || was.ink !== f.ink) { const p = press(f.words, w, small ? 224 : 150, small ? 92 : 124, small ? 3 : 2); $("#words").classList.remove("stamp"); /* or every new amount would be revealed from the left again */ $("#words").innerHTML = `<svg width="${w}" height="${p.height.toFixed(0)}" viewBox="0 0 ${w} ${p.height.toFixed(0)}" role="img" aria-label="${esc(f.words)}">${pressed(p, f.ink)}</svg>`; }
   if (fresh || was.months !== f.months) { $("#lace").setAttribute("d", rosette(f.months ?? [], 660, 270, 330)); const s = $("#sig path"); s.setAttribute("d", f.months ? signature(f.months) : "M0 0"); if (fresh && !calm && f.months) { const n = s.getTotalLength() * 3; s.style.setProperty("--n", n); s.classList.remove("sign"); s.getBoundingClientRect(); s.classList.add("sign"); $("#words").classList.remove("stamp"); $("#words").getBoundingClientRect(); $("#words").classList.add("stamp"); } }
   if (moved || was.codes !== f.codes) { const h = small ? 15 : 22, d = digits(f.codes ?? "", h), m = $("#micr"); m.setAttribute("viewBox", `0 0 ${Math.max(1, d.width).toFixed(1)} ${h}`); m.setAttribute("width", Math.min(w, d.width).toFixed(0)); m.setAttribute("height", h); m.firstElementChild.setAttribute("d", d.d); }
   fill.was = { ...f, w };
 }
-const q = $("#q"), fitName = () => { const n = q.value.length; q.style.fontSize = n ? Math.max(12, Math.min(parseFloat(getComputedStyle($("#payee")).fontSize), (q.clientWidth - 4) / (n * .603))).toFixed(1) + "px" : ""; };
+const q = $("#q"), fitName = () => { const n = q.value.length; q.style.fontSize = n ? Math.max(10, Math.min(parseFloat(getComputedStyle($("#payee")).fontSize), (q.clientWidth - 28) / (n * .603))).toFixed(1) + "px" : ""; };
 new ResizeObserver(() => { fill(); fitName(); }).observe($("#words"));
 
 /* ---------- The voucher under it ---------- */
 const WORD = { gpt: "GPT", glm: "GLM", deepseek: "DeepSeek", minimax: "MiniMax" }, LIKELY = "Likely agent work, no mark";
-const pretty = (m) => (m.includes(",") ? m : m.split("-").map((w) => WORD[w] ?? (/^[vkm]?\d/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ").replace(/(\d) (\d)/, "$1.$2"));
+const pretty = (m) => (m.includes(",") ? m.replace("model not named", "model unknown") : m.split("-").map((w) => WORD[w] ?? (/^[vkm]?\d/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ").replace(/(\d) (\d)/, "$1.$2"));
 const makers = () => { const by = new Map(); D.families.forEach((f, i) => by.set(f.maker, (by.get(f.maker) ?? 0) + D.totals.fam[i])); by.delete("No mark"); return [...by].map(([name, usd]) => ({ name, usd })).sort((a, b) => b.usd - a.usd); };
 const pairs = (l) => l.filter(Boolean).flatMap(([a, b]) => [el("dt", { textContent: a }), el("dd", { className: "typed", textContent: b })]);
 function voucher(d) {
@@ -42,15 +42,15 @@ function voucher(d) {
   $("#paid").replaceChildren(...pairs([...top.map((m) => [d.all ? m.name : pretty(m.name), usd(m.usd)]), rest > .005 * d.usd && ["Other models", usd(rest)], d.likely?.usd > 0 && [LIKELY, usd(d.likely.usd)], d.usd <= 0 && ["AI agents", "$0"]]));
   $("#facts").replaceChildren(...pairs([d.low != null && d.usd > 0 && ["Likely range", `${usd(d.low)} to ${usd(d.high)}`], ["Commits read", num(d.commits)], ["By agents", num(d.signed + (d.likely?.commits ?? 0))], d.usd > 0 && ["Tokens", tok(d.tokens)], d.usd > 0 && ["Biggest month", monthOf(months.indexOf(Math.max(...months)))],
     ranked(d) && !d.all && [d.added ? "Would rank" : "Rank", `${num(d.rank)} of ${num(D.totals.repos)}`]]));
-  put("#post", d.all ? "Post it" : "Post this check"); $("#all").hidden = !!d.all;
+  $("#post").classList.toggle("main", !d.all); $("#all").hidden = !!d.all;
 }
 function details(d) {
   if (d.all) return [];
   const gh = "https://github.com/" + d.repo, r = (t) => el("td", { className: "r", textContent: t });
   return [
-    el("p", { className: "sum-up" }, d.likely ? `${usd(d.marked)} of this is in ${num(d.signed)} commits an agent marked. The other ${usd(d.likely.usd)} is an estimate: ${d.likely.share > 0.985 ? "nearly all" : "about " + pct(d.likely.share)} of ${num(d.likely.of)} unmarked commits look like agent work, going by a sample. ` : d.checked ? d.usd > 0 ? "We checked the unmarked commits too and found no likely agent work. " : "" : "Its unmarked commits could not be checked, so only the marked ones are counted. ",
+    el("p", { className: "sum-up" }, d.likely ? `${usd(d.marked)} of this is in ${num(d.signed)} commits an agent marked. The other ${usd(d.likely.usd)} is our estimate for ${num(d.likely.of)} unmarked commits. Going by a sample, ${d.likely.share > 0.985 ? "nearly all" : "about " + pct(d.likely.share)} of them look like agent work. ` : d.checked ? d.usd > 0 ? "We checked the unmarked commits too and found no likely agent work. " : `We read ${num(d.commits)} commits since January 2025 and found no sign of an AI agent. ` : "Its unmarked commits could not be checked, so only the marked ones are counted. ",
       d.shared ? `${num(d.shared.commits)} commits came from ${d.shared.source} and count there. ` : "", d.perPr.count > 5 ? `A typical pull request with agent work cost ${usd(d.perPr.median)}. ` : "", el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })),
-    d.prs.length ? el("table", {}, el("caption", {}, "Most expensive changes, by our estimate", d.prs.some((p) => p.lines > 8000) ? el("small", { textContent: "Changes over 8,000 lines are priced as if they were 8,000, the largest our records cover well. That is why some share a price." }) : ""), el("thead", {}, el("tr", {}, ...["Change", "Lines", "Tokens", "Cost"].map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...d.prs.map((p) => el("tr", {}, el("td", {}, el("a", { href: p.pr ? `${gh}/pull/${p.pr}` : `${gh}/commit/${p.sha}`, target: "_blank", rel: "noopener", textContent: (p.pr ? `#${p.pr} ` : "") + p.title })), r(num(p.lines)), r(tok(p.tokens)), r(usd(p.usd)))))) : null,
+    d.prs.length ? el("table", {}, el("caption", {}, "Most expensive changes, by our estimate", d.prs.some((p) => p.lines > 8000) ? el("small", { textContent: "We price a change over 8,000 lines as 8,000, the most our records cover well, so some share a price." }) : ""), el("thead", {}, el("tr", {}, ...["Change", "Lines", "Tokens", "Cost"].map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...d.prs.map((p) => el("tr", {}, el("td", {}, el("a", { href: p.pr ? `${gh}/pull/${p.pr}` : `${gh}/commit/${p.sha}`, target: "_blank", rel: "noopener", textContent: (p.pr ? `#${p.pr} ` : "") + p.title })), r(num(p.lines)), r(tok(p.tokens)), r(usd(p.usd)))))) : null,
   ].filter(Boolean);
 }
 function print(d) {
@@ -68,10 +68,11 @@ function show(d, quiet) {
   list.querySelectorAll("[aria-current]").forEach((x) => x.removeAttribute("aria-current")); nodes.get(d.repo)?.firstChild.setAttribute("aria-current", "true");
   if (!quiet) $("#desk").scrollIntoView({ behavior: calm ? "auto" : "smooth" });
 }
-async function open(repo) {
-  try { const r = get(repo); r.d ??= await load(r.r); show(r.d); say(""); } catch { say("That repo's check did not load. Try it again."); }
+let turn = 0; // goes up whenever the visitor asks for something else, so a slow answer to what they asked before is dropped
+async function open(repo, me = ++turn) {
+  try { const r = get(repo); r.d ??= await load(r.r); if (me !== turn) return; show(r.d); say(""); } catch { if (me === turn) say("That repo's check did not load. Try it again."); }
 }
-$("#all").onclick = () => { say(""); show(ALL); q.focus({ preventScroll: true }); };
+$("#all").onclick = () => { turn++; say(""); show(ALL); q.focus({ preventScroll: true }); };
 
 /* ---------- The ranking ---------- */
 const list = $("#rows"), nodes = new Map(); let sort = "cost", limit = 50, filter = "";
@@ -106,16 +107,16 @@ q.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefau
 $("#find").onsubmit = async (e) => {
   e.preventDefault(); const typed = q.value.trim(), byName = rows.filter((r) => nameOf(r.r).toLowerCase() === typed.toLowerCase()), repo = parse(typed) ?? byName[0]?.r;
   if (!repo) return say("Type a repo as owner/repo, or paste its GitHub link.");
-  if (get(repo)) return open(repo);
+  const me = ++turn; if (get(repo)) return open(repo, me);
   if (!LIVE && DETAILS[repo]) { show(DETAILS[repo]); return say(""); }
   if (!LIVE) return say("This preview holds the top repos only. The live site scans any public repo.");
   $("#go").disabled = true;
   try {
     // One we know but that isn't in the list, such as a repo with a $0 bill. A pasted repo's old figure shows at once and is checked again.
-    const known = await load(repo).catch(() => null);
+    const known = await load(repo).catch(() => null); if (me !== turn) return;
     if (known) { show(known); say(""); if (known.added && (known.pending || Date.now() - new Date(known.scannedAt) > 864e5)) { if (known.pending) remark(UNREAD); scanOf(repo, true).then((j) => again(repo, known, j)).catch(() => {}); } return; }
-    await watch(repo);
-  } catch { say("We can't reach the site right now. Check your connection and try again."); } finally { $("#go").disabled = false; }
+    await watch(repo, me);
+  } catch { if (me === turn) say("We can't reach the site right now. Check your connection and try again."); } finally { $("#go").disabled = false; }
 };
 
 /* ---------- The wait: the visitor's check is written while we price their commits ---------- */
@@ -153,11 +154,11 @@ function draw() { // eight times a second while the amount climbs: words any fas
   words(); if (!me.over && me.usd !== to) me.timer = setTimeout(draw, 125);
 }
 let viaLink = false; // the page was opened from the repo's own link, so there is nothing else to keep on screen
-async function watch(repo) {
+async function watch(repo, mine) {
   const back = shown, linked = viaLink, me = { j: { repo, state: "waiting" }, usd: 0, t0: Date.now() }; viaLink = false;
-  let lost = 0; say("Looking it up on GitHub"); const slow = setTimeout(() => start(me), linked ? 0 : 700);
-  let j = await scanOf(repo, true).finally(() => clearTimeout(slow));
-  const refuse = (text) => { if (going === me || linked) { address(back.all ? "" : back.repo, true); show(back, true); } /* or Back would ask for the wrong name again */ q.value = repo; say(text); q.focus({ preventScroll: true }); q.select(); };
+  let lost = 0; say("Looking it up on GitHub"); const slow = setTimeout(() => mine === turn && start(me), linked ? 0 : 700);
+  let j = await scanOf(repo, true).finally(() => clearTimeout(slow)); if (mine !== turn) return;
+  const refuse = (text) => { if (going === me || linked) { address(back.all ? "" : back.repo, true); show(back, true); } /* or Back would ask for the wrong name again */ q.value = repo; fitName(); say(text); q.focus({ preventScroll: true }); q.select(); };
   if (j.error && (!j.state || j.why === "missing")) return refuse(j.error);
   if (going !== me) start(me);
   for (;;) {
@@ -196,19 +197,19 @@ async function settle(asked, d) {
 function lines(d, front) {
   const u = short(d.usd), n = nameOf(d.repo), rk = d.added ? (ranked(d) ? `enough for #${num(d.rank)} among GitHub's top ${num(D.totals.top)}` : "") : d.rank ? `#${num(d.rank)} of ${num(D.totals.repos)}` : "", to = payee(D.families, d.fam);
   if (d.all) return [`AI agents ran up an estimated ${u} in tokens on GitHub's ${num(D.totals.top)} top repos. What would your repo's check say?`, `Paste a GitHub repo and see what its AI agents cost in tokens, written out as a check.`];
-  if (d.usd <= 0) return front ? [`Front page news: ${d.repo} spent $0 on AI tokens. Is your repo next?`, `Extra, extra! ${n} is still written by hand, as far as anyone can tell. Is yours?`] : [`Pay to the order of no one: $0 in AI tokens for ${d.repo}. What did yours cost?`, `Handwritten, as far as anyone can tell: ${d.repo} shows no AI agent's work since 2025. How about yours?`];
-  if (front) return [`Front page news: ${d.repo} has run up an estimated ${u} in AI tokens since January 2025. Is your repo next?`, `Extra, extra! ${n}'s AI bill hits an estimated ${u}. Read all about it.`];
+  if (d.usd <= 0) return front ? [`${d.repo} made the front page for spending $0 on AI tokens. How about yours?`, `${n} is still written by hand, as far as anyone can tell. Is yours?`] : [`Pay to the order of no one, $0 in AI tokens for ${d.repo}. What did yours cost?`, `${d.repo} shows no AI agent's work since January 2025. How about yours?`];
+  if (front) return [`${d.repo} made the front page with an estimated ${u} AI bill. Is your repo next?`, `${n} has run up an estimated ${u} in AI tokens since January 2025. What would your repo's headline say?`];
   return [
-    `${to === "Maker not known" ? `A check for ${d.repo}'s AI tokens since 2025: an estimated ${u}.` : `Pay to the order of ${to}: an estimated ${u} for the AI tokens behind ${d.repo}.`} What did yours cost?`,
+    `${to === "Maker unknown" ? `${d.repo} has used an estimated ${u} in AI tokens since January 2025.` : `Pay to the order of ${to}, an estimated ${u} for the AI tokens behind ${d.repo}.`} What did yours cost?`,
     `${d.repo} has used an estimated ${u} in AI tokens since January 2025${rk && ", " + rk}. What did yours cost?`,
-    `${n}'s AI tokens since January 2025, written out as a check: an estimated ${u}. What would yours say?`,
+    `We wrote ${n} a check for its AI tokens since January 2025. It came to an estimated ${u}. What would yours say?`,
   ];
 }
 function share(d) {
   const home = d.all, file = (home ? "all-repos" : d.repo.replace("/", "-")) + "-ai-bill.png"; let front = 0, pick = 0, posts = lines(d, false);
   const base = ORIGIN + (home ? "/" : "/" + d.repo), url = () => base + (front ? `?front=${front}` : ""), img = () => (home ? `/card.png?v=${Math.round(d.usd)}` : front ? `/front/${d.repo}.png?h=${front}&v=${Math.round(d.usd)}` : `/card/${d.repo}.png?v=${Math.round(d.usd)}-${d.rank}`);
   const src = () => (LIVE ? img() : IMAGES[`${home ? "all" : d.repo}|${front}`]), pic = el("img", { width: 1200, height: 630 }), gone = el("p", { className: "gone", textContent: "The live site draws this image. This preview holds it for the ten biggest repos." }), card = el("div", { className: "card" }, pic, gone);
-  const text = el("textarea", { className: "post", rows: 2, ariaLabel: "What to post" }), grow = () => { text.style.height = "auto"; text.style.height = text.scrollHeight + 4 + "px"; }; text.oninput = grow;
+  const text = el("textarea", { className: "post", rows: 2, ariaLabel: "What to post" }), grow = () => { text.style.height = "auto"; text.style.height = text.scrollHeight + 4 + "px"; /* the border */ }; text.oninput = grow; new ResizeObserver(grow).observe(text); document.fonts.ready.then(grow);
   const t = () => text.value.trim(), both = () => `${t()} ${url()}`, links = [], still = LIVE ? null : el("p", { textContent: "This is a preview, so these buttons do nothing yet. They work on the live site." });
   const go = (label, href, cls = "btn") => { if (!LIVE) return el("span", { className: cls, textContent: label }); const a = el("a", { className: cls, target: "_blank", rel: "noopener", textContent: label }); links.push(() => (a.href = href())); a.onpointerdown = a.onfocus = a.onclick = () => { a.href = href(); }; return a; };
   const said = (b, w) => { const was = b.dataset.was ??= b.textContent; b.textContent = w; setTimeout(() => (b.textContent = was), 1600); }, copy = (b, what) => navigator.clipboard?.writeText(what).then(() => said(b, "Copied"), () => said(b, "Select it and copy"));
@@ -224,7 +225,7 @@ function share(d) {
   const others = el("details", { className: "badge" }, el("summary", { textContent: "Post it elsewhere" }), el("div", { className: "nets" }, go("Threads", () => `https://www.threads.net/intent/post?text=${enc(both())}`), go("Reddit", () => `https://www.reddit.com/submit?url=${enc(url())}&title=${enc(t())}`), go("Hacker News", () => `https://news.ycombinator.com/submitlink?u=${enc(url())}&t=${enc(t())}`), button("Copy the text", (b) => copy(b, both()))));
   const device = LIVE && navigator.share ? button("Share from this device", async () => { try { const blob = await fetch(img()).then((r) => r.blob()), f = new File([blob], file, { type: "image/png" }); await navigator.share(navigator.canShare?.({ files: [f] }) ? { files: [f], text: both() } : { text: t(), url: url() }); } catch {} }) : null;
   write(); const md = `[![AI tokens](${ORIGIN}/badge/${d.repo}.svg)](${base})`;
-  const out = el("section", { className: "sharebox", ariaLabel: "Post it" }, el("div", { className: "looks" }, home ? null : el("fieldset", { className: "tabs", ariaLabel: "Image" }, tab("Check", 0), tab("Newspaper", 1)), again), card, el("div", { className: "say2" }, text, button("Try another line", () => { pick = (pick + 1) % posts.length; text.value = posts[pick]; grow(); }, "link")), go("Post on X", () => `https://x.com/intent/post?text=${enc(t())}&url=${enc(url())}`, "btn main"), nets, still, device, others,
+  const out = el("section", { className: "sharebox", ariaLabel: "Post it" }, ...(home ? [] : [ el("div", { className: "looks" }, el("fieldset", { className: "tabs", ariaLabel: "Image" }, tab("Check", 0), tab("Newspaper", 1)), again)]), card, el("div", { className: "say2" }, text, button("Try another line", () => { pick = (pick + 1) % posts.length; text.value = posts[pick]; grow(); }, "link")), go("Post on X", () => `https://x.com/intent/post?text=${enc(t())}&url=${enc(url())}`, "btn main"), nets, still, device, others,
     home ? null : el("details", { className: "badge" }, el("summary", { textContent: "Put a badge in your README" }), LIVE ? el("img", { src: `/badge/${d.repo}.svg?v=${Math.round(d.usd)}`, alt: `AI tokens: ${short(d.usd)}`, height: 20 }) : null, el("code", { textContent: md, tabIndex: 0 }), LIVE ? button("Copy the badge", (b) => copy(b, md)) : null));
   draw(); return out;
 }
@@ -233,7 +234,7 @@ function share(d) {
 const T = D.totals, K = D.model, cv = (k, l) => Math.exp(k.a + k.b * Math.log(Math.max(1, l)));
 $("#lede").textContent = `We read ${num(T.commits)} commits made since January 2025 in GitHub's ${num(T.top)} most starred repos. ${num(T.signed)} carry an AI agent's mark. Most agent work carries none, so we estimate that part.`;
 $("#steps").append(...[
-  ["Marked commits", `Claude Code, Codex, Copilot, Cursor, Devin and others sign a commit with a co-author line, a footer, a bot account or a branch name. Review and dependency bots are left out. This comes to ${usd(T.marked)}.`],
+  ["Marked commits", `Claude Code, Codex, Copilot, Cursor, Devin and others sign a commit with a co-author line, a footer, a bot account or a branch name. We leave out review and dependency bots. This comes to ${usd(T.marked)}.`],
   ["Unmarked commits", `We read up to 100 random unmarked commits per repo. A classifier trained on ${num(D.unmarked.known)} commits of known origin estimates what share agents wrote, corrected with the repo's own older commits. It never says who wrote a single commit. This adds ${usd(T.usd - T.marked)}. Repos you paste in get a quicker check that tends to come out lower.`],
   ["Model", `${pct(T.named / T.signed)} of marked commits name the model. For the rest we use what the same tool usually named that quarter. Copilot, Cursor and Devin run several makers' models, so theirs stays unknown.`],
   ["Tokens", `${num(K.commit.rows)} commits and ${num(K.squash.rows)} pull requests in ${K.sources} public repos publish the tokens they used. We take the average for a change of the same size, adjusted for the size of the codebase. Lockfiles and generated files don't count.`],
@@ -241,7 +242,7 @@ $("#steps").append(...[
 ].flatMap(([h, p]) => [el("dt", { textContent: h }), el("dd", { textContent: p })]));
 $("#limits-l").append(...[
   ["Single repos", `On repos it had never seen, the method came within two times of the recorded tokens for ${K.commit.within2x} of ${K.commit.within2xOf}. Eight in ten fell between ${K.commit.lo.toFixed(1)} and ${K.commit.hi.toFixed(1)} times our figure. Neighbors in the ranking could easily swap places.`],
-  ["Unmarked work", `The least certain part. The classifier found 84 to 91 percent of agent commits in repos it had never seen, and it flags some large, tidy changes by people. If it did that three times as often as we measured, this part would be ${usd(D.unmarked.sens["3"])}. It finds nothing in Linux, curl, Zig or Servo.`],
+  ["Unmarked work", `The least certain part. The classifier found 84% to 91% of agent commits in repos it had never seen, and it flags some large, tidy changes by people. If it did that three times as often as we measured, this part would be ${usd(D.unmarked.sens["3"])}. It finds nothing in Linux, curl, Zig or Servo.`],
   ["OpenAI's share", `Codex rarely signs its commits. In repos that stamp every agent commit, only ${pct(K.catch.codex.caught / K.catch.codex.commits)} of Codex's carried a mark we can read, against ${pct(K.catch.claude.caught / K.catch.claude.commits)} of Claude Code's.`],
   ["What was paid", "Actual plans are private, and a flat subscription can cost far less per token."],
   ["What is missing", "Abandoned branches, failed attempts, reviews and planning. In one private repo whose owner shared six weeks of records, the real figure was $55,000 and ours was $30,500."],
@@ -282,7 +283,7 @@ document.fonts.load('20px "League Gothic"').then(() => { fill.was = null; fill()
 // A repo's own address, such as /openclaw/openclaw, opens on that repo, and scans it first if it is new.
 function arrive() {
   const m = LIVE && location.pathname.match(/^\/([A-Za-z0-9][\w.-]*)\/([\w.-]+?)\/?$/);
-  if (m) { viaLink = true; q.value = `${m[1]}/${decodeURIComponent(m[2])}`; $("#find").requestSubmit(); } else show(ALL, true);
+  if (m) { viaLink = true; q.value = `${m[1]}/${decodeURIComponent(m[2])}`; $("#find").requestSubmit(); } else { turn++; show(ALL, true); }
 }
 addEventListener("popstate", () => { if (location.pathname !== at) { at = location.pathname; say(""); arrive(); } });
 arrive();

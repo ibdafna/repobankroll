@@ -41,11 +41,11 @@ function checkSvg(c: Check) {
   const L = 70, R = 1130, out: string[] = [], rule = (x1: number, x2: number, y: number) => out.push(`<path d="M${x1} ${y}H${x2}" stroke="${INK}" stroke-width="2"/>`), amount = c.usd === null ? "$" : long(c.usd);
   c.who.forEach((l, i) => out.push(text("typed", l, L, c.who.length > 1 ? 82 + i * 38 : 108, c.who.length > 1 ? 34 : fit("typed", l, 42, 740), INK))); rule(L, 830, 130);
   if (c.no) out.push(text("typed", c.no, R, 92, fit("typed", c.no, 42, 270), INK, { anchor: "end" })); out.push(text("typed", c.date, R, 128, 24, INK, { anchor: "end" }));
-  out.push(text("sans", "Pay to the", L, 192, 20, INK), text("sans", "order of", L, 215, 20, INK), text("typed", c.payee, 180, 213, fit("typed", c.payee, 38, 490), INK)); rule(180, 676, 226);
+  out.push(text("sans", "Pay to the", L, 190, 22, INK), text("sans", "order of", L, 214, 22, INK), text("typed", c.payee, 190, 213, fit("typed", c.payee, 38, 480), INK)); rule(190, 676, 226);
   out.push(`<rect x="701" y="153" width="428" height="82" fill="${PAPER}" stroke="${INK}" stroke-width="3"/>`, c.usd === null ? text("typed", amount, 722, 215, 66, INK) : text("typed", amount, R - 18, 215, fit("typed", amount, 66, 394), INK, { anchor: "end" }));
   const p = press(c.usd === null ? "What did this repo cost?" : inWords(c.usd), R - L, 158, 136, 2); out.push(pressed(p, "ribs", L, 252 + (158 - p.height) / 2, FONTS.press[1]));
-  out.push(text("bank", SITE, L - 2, 476, 56, INK), text("typed", c.memo, L, 512, fit("typed", c.memo, 23, 566), INK)); rule(L, 640, 524);
-  out.push(`<path transform="translate(682 418) scale(.995 1.2)" d="${c.months.length ? signature(c.months) : "M0 0"}" fill="none" stroke="${BLUE}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`); rule(690, R, 524);
+  out.push(text("bank", SITE, L - 2, 476, 56, INK), text("typed", c.memo, L, 512, fit("typed", c.memo, 26, 566), INK)); rule(L, 640, 524);
+  out.push(`<path transform="translate(682 418) scale(.995 1.2)" d="${signature(c.months)}" fill="none" stroke="${BLUE}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`); rule(690, R, 524);
   out.push(text("sans", c.address, R, 552, fit("sans", c.address, 24, 440), INK, { anchor: "end" }));
   const d = digits(c.codes, 22); out.push(`<path transform="translate(${L} 554)" d="${d.d}" fill="${INK}"/>`);
   return frame(`<defs>${waves("waves", LACE)}${ribs("ribs", RED)}<clipPath id="paper"><rect x="30" y="30" width="1140" height="570"/></clipPath></defs><g clip-path="url(#paper)"><rect x="30" y="30" width="1140" height="570" fill="${PAPER}"/><rect x="30" y="30" width="1140" height="570" fill="url(#waves)"/><path d="${rosette(c.months, 620, 320, 330)}" fill="none" stroke="${LACE}" stroke-width="1.1"/></g>${out.join("")}`, COVER);
@@ -53,7 +53,7 @@ function checkSvg(c: Check) {
 const address = (c: { host: string; repo: string }) => (width("sans", `${c.host}/${c.repo}`, 24) <= 560 ? `${c.host}/${c.repo}` : c.host);
 export function cardSvg(c: CardInput) {
   const some = c.usd > 0;
-  return checkSvg({ who: width("typed", c.repo, 34) <= 740 ? [c.repo] : nameLines("typed", c.repo, 34, 740), no: some && c.rank <= c.of ? `No. ${num(c.rank)}` : "", date: c.date, payee: c.payee, usd: c.usd, memo: some ? "AI tokens since January 2025, estimate" : "No sign of an AI agent since 2025", months: c.months, codes: codes(some ? c.rank : 0, c.commits, c.tokens), address: address(c) });
+  return checkSvg({ who: width("typed", c.repo, 34) <= 740 ? [c.repo] : nameLines("typed", c.repo, 34, 740), no: some && !c.pasted && c.rank <= c.of ? `No. ${num(c.rank)}` : "", date: c.date, payee: c.payee, usd: c.usd, memo: some ? "AI tokens since January 2025, estimate" : "No sign of AI agents since Jan 2025", months: c.months, codes: codes(some ? c.rank : 0, c.commits, c.tokens), address: address(c) });
 }
 export type HomeInput = { total: number; repos: number; host: string; months: number[]; payee: string; commits: number; tokens: number; date: string };
 // For a repo whose scan isn't done: no amount, and no name either, since anyone can make up an address.
@@ -66,7 +66,7 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 export const HEADLINES = 4;
 function headline(name: string, usd: number, n: number) {
   const N = name.length > 28 ? "THIS REPO" : name.toUpperCase(), u = tight(usd), k = ((n % HEADLINES) + HEADLINES) % HEADLINES;
-  const T = usd > 0 ? [`${N} BURNS ${u}`, `WHO ORDERED ${u} OF_TOKENS?`, `ROBOTS_AT_WORK! ${N} BILL_HITS ${u}`, `${u}_TAB! AND_COUNTING AT_${N}`] : [`${N} SPENDS NOTHING!`, `HUMANS STILL_AT_WORK AT_${N}`, `NO_ROBOTS HERE! ${N} BILL: $0`, `$0_TAB! HOW_DOES ${N} DO_IT?`];
+  const T = usd > 0 ? [`${N} ${usd < 500 ? "SPENDS" : "BURNS"} ${u}`, `WHO ORDERED ${u} OF_TOKENS?`, `ROBOTS_AT_WORK! ${N} BILL_HITS ${u}`, `${u}_TAB! AND_COUNTING AT_${N}`] : [`${N} SPENDS NOTHING!`, `HUMANS STILL_AT_WORK AT_${N}`, `NO_ROBOTS HERE! ${N} BILL: $0`, `$0_TAB! HOW_DOES ${N} DO_IT?`];
   return T[k].split(" ").map((w) => (w.includes(N) ? w.replace(/^AT_/, "AT ") : w.replace(/_/g, " ")));
 }
 // Break a headline where its lines come closest to filling the column, and never let it get taller than the page allows.
@@ -115,7 +115,7 @@ export function badgeSvg(usd: number | null) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" role="img" aria-label="${left}: ${esc(right)}"><title>${left}: ${esc(right)}</title>
 <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
 <clipPath id="r"><rect width="${w}" height="20" rx="3" fill="#fff"/></clipPath>
-<g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#555"/><rect x="${lw}" width="${rw}" height="20" fill="${usd === null ? "#9f9f9f" : usd <= 0 ? "#14603a" : "#c2102c"}"/><rect width="${w}" height="20" fill="url(#s)"/></g>
+<g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#555"/><rect x="${lw}" width="${rw}" height="20" fill="${usd === null ? "#6e6e6e" : usd <= 0 ? "#14603a" : "#c2102c"}"/><rect width="${w}" height="20" fill="url(#s)"/></g>
 <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
 <text x="${lw / 2}" y="15" fill="#010101" fill-opacity=".3">${left}</text><text x="${lw / 2}" y="14">${left}</text>
 <text x="${lw + rw / 2}" y="15" fill="#010101" fill-opacity=".3">${esc(right)}</text><text x="${lw + rw / 2}" y="14">${esc(right)}</text></g></svg>`;

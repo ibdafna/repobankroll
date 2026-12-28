@@ -10,10 +10,11 @@ export type Pulls = Record<string, Record<number, string>>; // repo in lower cas
 // second or two where search takes minutes, so it is done before a visitor sees a figure. null: not possible now, so search has to do it after all.
 export async function branchesOf(repo: string, prs: number[]): Promise<Record<number, string> | null> {
   prs = prs.filter((n) => n < 2 ** 31); // GitHub refuses the whole question over one number it can't hold, and anyone can write one in a commit
-  if (!process.env.GITHUB_TOKEN || prs.length > 20_000) return null;
+  if (!process.env.GITHUB_TOKEN || prs.length > 5000) return null; // 50 questions at most, so nobody can use up the key's hourly allowance with a made-up history
   const [owner, name] = repo.split("/"), parts = Array.from({ length: Math.ceil(prs.length / 100) }, (_, i) => prs.slice(i * 100, i * 100 + 100)), out: Record<number, string> = {}; let failed = "";
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let part; !failed && (part = parts.shift()); ) {
+      check(); // out of time: ask no more
       const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${part.map((n) => `p${n}:pullRequest(number:${n}){headRefName merged}`).join(" ")}}}`;
       const r = await fetch("https://api.github.com/graphql", { method: "POST", headers: { "User-Agent": "repobankroll", "Content-Type": "application/json", Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }, body: JSON.stringify({ query, variables: { owner, name } }), signal: AbortSignal.timeout(15_000) }).catch((e) => { failed = String(e); return null; });
       const d: any = await r?.json().catch(() => null), got = d?.data?.repository; // a number that is an issue comes back as null, beside an error we can ignore
@@ -21,7 +22,7 @@ export async function branchesOf(repo: string, prs: number[]): Promise<Record<nu
       for (const n of part) { const p = got["p" + n], tool = p?.merged && toolOfBranchName(p.headRefName); if (tool) out[n] = tool; }
     }
   }));
-  check(); if (failed) console.log(repo, "branch names not read the quick way:", failed.slice(0, 200));
+  check(); if (failed) console.log(repo, "branch names not read the quick way:", failed.slice(0, 200).replace(/\p{Cc}/gu, " "));
   return failed ? null : out;
 }
 

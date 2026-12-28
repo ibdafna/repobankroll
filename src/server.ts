@@ -50,7 +50,7 @@ function pump() {
     const i = queue.findIndex((j) => (j.refresh ? !running : ![...active].some((a) => a.ip === j.ip && !a.refresh))); if (i < 0) return; // one at a time for each visitor, so nobody holds every slot. A refresh waits until nothing else runs
     const [job] = queue.splice(i, 1); running++; active.add(job);
     let held = true; const free = () => { if (held) { held = false; running--; active.delete(job); pump(); } };
-    const store = async (raw: NonNullable<Awaited<ReturnType<typeof scan>>>) => { await addScan(raw); for (const m of [shells, cards]) for (const k of m.keys()) if (k.toLowerCase().includes(raw.repo.toLowerCase())) m.delete(k); };
+    const store = async (raw: NonNullable<Awaited<ReturnType<typeof scan>>>) => { await addScan(raw); for (const m of [shells, strangers, cards]) for (const k of m.keys()) if (k.toLowerCase().includes(raw.repo.toLowerCase())) m.delete(k); };
     (async () => {
       let shown = false;
       try {
@@ -74,7 +74,7 @@ function pump() {
         if (raw !== one) await store(raw);
       } catch (e) {
         console.error(job.repo, e); if (shown) return;
-        if (e instanceof TooBig) fail(job, "big", "It ran past what one scan may use here."); else fail(job, undefined, "Try again in a few minutes.");
+        if (e instanceof TooBig) fail(job, "big", "It ran past what one scan may use here."); else fail(job, undefined, "The scan didn't finish. Try again in a few minutes.");
       }
       finally { if (job.recheck) rechecks--; job.recheck = false; free(); forget(job); if (!shown) note(job); }
     })();
@@ -125,7 +125,8 @@ async function draw(svg: () => string) {
 const pub = new URL("../public/", import.meta.url).pathname;
 let html: Promise<string> | null = null;
 const shells = new Map<string, Uint8Array>(), cards = new Map<string, Uint8Array>(); // per repo page heads and share images, cleared when the ranking changes
-const remember = <T>(m: Map<string, T>, k: string, v: T) => { if (m.size > 600) m.delete(m.keys().next().value!); m.set(k, v); return v; };
+const strangers = new Map<string, Uint8Array>(); // pages of repos we have no figure for: anyone can ask for any number, so they never push out the others
+const remember = <T>(m: Map<string, T>, k: string, v: T, most = 600) => { if (m.size > most) m.delete(m.keys().next().value!); m.set(k, v); return v; };
 const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 // What a social site shows when someone posts a link: title, line and picture, for the home page or one repo.
 // `front` is the headline to show when someone posts the front page instead of the check. It has its own address, so sites keep the two apart.
@@ -133,10 +134,10 @@ function meta(origin: string, repo?: string, front?: number) {
   const all = getRanked(), e = repo ? getEntry(repo) : undefined, url = origin + (e ? "/" + e.repo : repo ? "/" + repo : "/") + (e && front ? `?front=${front}` : "");
   const title = e ? (e.usd > 0 ? `${e.repo}: an estimated ${short(e.usd)} in AI tokens` : `${e.repo}: $0 in AI tokens`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: what your favorite repos cost in AI tokens`;
   const line = e
-    ? e.usd > 0 ? `${sentence(inWords(e.usd))}, to ${payee(FAMILIES, e.fam)}, for its AI tokens since January 2025. ${!e.added ? `Number ${num(e.rank)} of ${num(all.length)} repos. ` : e.rank <= all.length ? `That would be number ${num(e.rank)} among GitHub's top ${num(all.length)}. ` : ""}What did yours cost?` : `No commit since January 2025 looks like an AI agent's work. What did yours cost?`
+    ? e.usd > 0 && front ? `AI agents have run up an estimated ${long(e.usd)} on ${e.repo} since January 2025. What would your repo's headline say?` : e.usd > 0 ? `${sentence(inWords(e.usd))}, to ${payee(FAMILIES, e.fam)}, for its AI tokens since January 2025. ${!e.added ? `Number ${num(e.rank)} of ${num(all.length)} repos. ` : e.rank <= all.length ? `That would be number ${num(e.rank)} among GitHub's top ${num(all.length)}. ` : ""}What did yours cost?` : `We found no sign of an AI agent since January 2025. What did yours cost?`
     : `Paste any public GitHub repo to see what its AI agents cost, written out as a check.`;
   const img = origin + (e ? (front ? `/front/${e.repo}.png?h=${front}&v=${Math.round(e.usd)}` : `/card/${e.repo}.png?v=${Math.round(e.usd)}`) : repo ? "/blank.png" : "/card.png?v=" + Math.round(all.reduce((x, y) => x + y.usd, 0)));
-  const alt = e ? (front ? `A newspaper front page about ${e.repo}'s AI bill` : `A check from ${e.repo} for ${long(e.usd)}, an estimate of what its AI tokens cost`) : title;
+  const alt = e ? (front ? `A newspaper front page about ${e.repo}'s AI bill` : `A check from ${e.repo} for ${long(e.usd)}, an estimate of what its AI tokens cost`) : repo ? "A blank check that asks what this repo cost" : `A check for ${long(all.reduce((x, y) => x + y.usd, 0))}, an estimate of what the AI tokens behind GitHub's ${num(all.length)} top repos cost`;
   const tags: [string, string][] = [["og:type", "website"], ["og:site_name", SITE], ["og:url", url], ["og:title", title], ["og:description", line], ["og:image", img], ["og:image:type", "image/png"], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", alt]];
   const names: [string, string][] = [["description", line], ["twitter:card", "summary_large_image"], ["twitter:title", title], ["twitter:description", line], ["twitter:image", img], ["twitter:image:alt", alt]];
   return [...tags.map(([k, v]) => `<meta property="${k}" content="${attr(v)}">`), ...names.map(([k, v]) => `<meta name="${k}" content="${attr(v)}">`), ...(e && front ? [] : [`<link rel="canonical" href="${attr(url)}">`])].join("\n");
@@ -145,8 +146,9 @@ function meta(origin: string, repo?: string, front?: number) {
 const originOf = (req: Request, url: URL) => process.env.PUBLIC_URL?.replace(/\/$/, "") ?? `${req.headers.get("x-forwarded-proto") ?? url.protocol.slice(0, -1)}://${req.headers.get("host") ?? url.host}`;
 async function shell(ip: string, origin: string, repo?: string, front?: number) { // null: this visitor asks for too many new ones
   const key = `${origin}|${repo?.toLowerCase() ?? ""}|${front ?? ""}`, body = await (html ??= renderHtml()); // awaited first, so many asking for one new page at once build it once
-  const has = shells.get(key); if (has) return has; if (!mayBuild(ip)) return null;
-  return remember(shells, key, gzipSync(body.replace("<!--META-->", () => meta(origin, repo, front))));
+  const has = shells.get(key) ?? strangers.get(key); if (has) return has; if (!mayBuild(ip)) return null;
+  const known = !repo || getEntry(repo), m = meta(origin, repo, front);
+  return remember(known ? shells : strangers, key, gzipSync(body.replace(/<title>[^<]*/, () => "<title>" + m.match(/og:title" content="([^"]*)/)![1]).replace("<!--META-->", () => m)), known ? 600 : 60);
 }
 async function renderHtml() {
   const all = getRanked(), sum = (f: (e: (typeof all)[0]) => number) => all.reduce((a, e) => a + f(e), 0);

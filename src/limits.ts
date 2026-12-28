@@ -80,5 +80,5 @@ async function head(s: ReadableStream<Uint8Array>, onLine?: (line: string) => vo
     const ls = (part + x).split(/[\r\n]/); part = ls.pop()!.slice(-4000); ls.forEach(line);
   }
   if (part && onLine) line(part);
-  return t.slice(0, 4000);
+  return t.slice(0, 4000).replace(/[^\P{Cc}\n]/gu, " "); // a server can say anything here, and it ends up in our log
 }
