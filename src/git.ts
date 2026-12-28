@@ -194,10 +194,11 @@ export async function clone(repo: string, dir: string, onShare?: (share: number)
 }
 
 // The oldest commits copied have no parent here, so git can't tell what they changed and they aren't counted. One more layer behind them fixes that, and is itself too old to count.
+// Without it the oldest work would be missing from the figure and nobody would know, so a scan that can't get it fails instead.
 export async function reachBack(dir: string) {
   if (!existsSync(dir + "/shallow")) return;
-  const r = await run(["git", "-C", dir, "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--deepen=1"], { timeout: 5 * 60_000 });
-  if (r.code) console.log(dir, "oldest commits not counted:", r.err.slice(0, 200));
+  let r; for (let k = 0; k < 2; k++) { r = await run(["git", "-C", dir, "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--deepen=1"], { timeout: 5 * 60_000 }); check(); if (!r.code) return; await Bun.sleep(1000); }
+  throw new Error(`oldest commits not copied: ${r!.err.slice(0, 200)}`);
 }
 
 // How big the codebase is today. Agents read more before they write in a big one, and the estimate allows for it.

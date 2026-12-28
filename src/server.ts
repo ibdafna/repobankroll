@@ -1,7 +1,7 @@
 import { scan } from "./scan";
 import { addScan, getEntry, getRanked, isRanked, row, TOP_COUNT } from "./store";
 import { FAMILIES, model, LIKELY, runningUsd } from "./estimate";
-import { SITE, HEADLINES, cardSvg, frontSvg, homeSvg, badgeSvg, png } from "./card";
+import { SITE, HEADLINES, cardSvg, frontSvg, homeSvg, blankSvg, badgeSvg, png } from "./card";
 import { short, long, inWords, payee, num } from "../public/check.js";
 import { findLikely, classifier } from "./unmarked";
 import { TooBig, LIMITS } from "./limits";
@@ -123,7 +123,7 @@ async function draw(svg: () => string) {
 }
 
 const pub = new URL("../public/", import.meta.url).pathname;
-let html: string | null = null;
+let html: Promise<string> | null = null;
 const shells = new Map<string, Uint8Array>(), cards = new Map<string, Uint8Array>(); // per repo page heads and share images, cleared when the ranking changes
 const remember = <T>(m: Map<string, T>, k: string, v: T) => { if (m.size > 600) m.delete(m.keys().next().value!); m.set(k, v); return v; };
 const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -135,7 +135,7 @@ function meta(origin: string, repo?: string, front?: number) {
   const line = e
     ? e.usd > 0 ? `${sentence(inWords(e.usd))}, to ${payee(FAMILIES, e.fam)}, for its AI tokens since January 2025. ${!e.added ? `Number ${num(e.rank)} of ${num(all.length)} repos. ` : e.rank <= all.length ? `That would be number ${num(e.rank)} among GitHub's top ${num(all.length)}. ` : ""}What did yours cost?` : `No commit since January 2025 looks like an AI agent's work. What did yours cost?`
     : `Paste any public GitHub repo to see what its AI agents cost, written out as a check.`;
-  const img = origin + (e ? (front ? `/front/${e.repo}.png?h=${front}&v=${Math.round(e.usd)}` : `/card/${e.repo}.png?v=${Math.round(e.usd)}`) : "/card.png?v=" + Math.round(all.reduce((x, y) => x + y.usd, 0)));
+  const img = origin + (e ? (front ? `/front/${e.repo}.png?h=${front}&v=${Math.round(e.usd)}` : `/card/${e.repo}.png?v=${Math.round(e.usd)}`) : repo ? "/blank.png" : "/card.png?v=" + Math.round(all.reduce((x, y) => x + y.usd, 0)));
   const alt = e ? (front ? `A newspaper front page about ${e.repo}'s AI bill` : `A check from ${e.repo} for ${long(e.usd)}, an estimate of what its AI tokens cost`) : title;
   const tags: [string, string][] = [["og:type", "website"], ["og:site_name", SITE], ["og:url", url], ["og:title", title], ["og:description", line], ["og:image", img], ["og:image:type", "image/png"], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", alt]];
   const names: [string, string][] = [["description", line], ["twitter:card", "summary_large_image"], ["twitter:title", title], ["twitter:description", line], ["twitter:image", img], ["twitter:image:alt", alt]];
@@ -144,9 +144,9 @@ function meta(origin: string, repo?: string, front?: number) {
 // Behind Fly the request arrives as plain http, so the address people see comes from the proxy's header, or PUBLIC_URL.
 const originOf = (req: Request, url: URL) => process.env.PUBLIC_URL?.replace(/\/$/, "") ?? `${req.headers.get("x-forwarded-proto") ?? url.protocol.slice(0, -1)}://${req.headers.get("host") ?? url.host}`;
 async function shell(ip: string, origin: string, repo?: string, front?: number) { // null: this visitor asks for too many new ones
-  const key = `${origin}|${repo?.toLowerCase() ?? ""}|${front ?? ""}`; if (!shells.has(key) && !mayBuild(ip)) return null;
-  html ??= await renderHtml();
-  return shells.get(key) ?? remember(shells, key, gzipSync(html.replace("<!--META-->", () => meta(origin, repo, front))));
+  const key = `${origin}|${repo?.toLowerCase() ?? ""}|${front ?? ""}`, body = await (html ??= renderHtml()); // awaited first, so many asking for one new page at once build it once
+  const has = shells.get(key); if (has) return has; if (!mayBuild(ip)) return null;
+  return remember(shells, key, gzipSync(body.replace("<!--META-->", () => meta(origin, repo, front))));
 }
 async function renderHtml() {
   const all = getRanked(), sum = (f: (e: (typeof all)[0]) => number) => all.reduce((a, e) => a + f(e), 0);
@@ -197,6 +197,7 @@ const server = Bun.serve({
         months: all.reduce((a: number[], e) => { perMonth(e.months).forEach((v, i) => (a[i] = (a[i] ?? 0) + v)); return a; }, []) }));
       return img ? new Response(img as any, { headers: PNG }) : busy(503);
     }
+    if (path === "/blank.png") { const img = await image("|blank|" + host, () => blankSvg(host)); return img ? new Response(img as any, { headers: PNG }) : busy(503); }
     const c = path.match(/^\/(card|front|badge)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})\.(png|svg)$/);
     if (c && c[3] !== "." && c[3] !== ".." && (c[1] === "badge") === (c[4] === "svg")) {
       const e = getEntry(`${c[2]}/${c[3]}`);

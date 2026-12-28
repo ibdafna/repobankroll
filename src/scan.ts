@@ -43,9 +43,9 @@ export async function scan(repo: string, on: Progress = {}, known?: Record<numbe
       return raw;
     };
     const branches = async () => {
-      const found: Pulls = {};
-      try { if (await anyPulls(repo)) for (const p of PREFIXES) await pullsWith(p, [repo], found); } catch (e) { console.log(repo, "branch names not read:", String(e)); }
-      return found[repo.toLowerCase()];
+      const found: Pulls = {}; // undefined at the end: GitHub wouldn't say
+      try { if (await anyPulls(repo)) for (const p of PREFIXES) await pullsWith(p, [repo], found); } catch (e) { check(); console.log(repo, "branch names not read:", String(e)); return; }
+      return found[repo.toLowerCase()] ?? {};
     };
     if (known || got === "quiet") { const raw = await read(known); await first?.(raw); return raw; }
     if (!first) return await read(await branches());
@@ -54,8 +54,8 @@ export async function scan(repo: string, on: Progress = {}, known?: Record<numbe
     on = {}; // there is a figure, so nobody is watching the second look
     if (!(await first(raw))) return raw;
     extend(20); // waiting for GitHub's search takes minutes and costs nothing here
-    const pulls = await branches(); more = false;
-    if (pulls) return await read(pulls);
+    const pulls = await branches(); if (!pulls) return raw; // still pending, so it is asked again later
+    more = false; if (Object.keys(pulls).length) return await read(pulls);
     const { pending, ...same } = raw; return same;
   };
   try { return first ? await guarded(dir, disk, work) : await work(); }

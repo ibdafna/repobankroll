@@ -1,3 +1,4 @@
+import { allScans } from "../src/scan";
 import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -93,6 +94,15 @@ test("the oldest commit since January 2025 counts, though its parent is older", 
   await reachBack(dst); const h = await readHistory(dst);
   expect([h.total, h.commits.length, h.commits[0].lines]).toEqual([1, 1, 3]);
 });
+test("when that older layer can't be fetched the scan fails, instead of leaving work out", async () => {
+  const src = mkdtempSync(tmpdir() + "/src-"), dst = mkdtempSync(tmpdir() + "/dst-") + "/r.git";
+  for (const [n, when] of [["1", "2024-05-01T12:00:00Z"], ["2", "2026-05-01T12:00:00Z"]]) { if (n === "1") await $`git -C ${src} init -q -b main`.quiet(); await Bun.write(`${src}/a.ts`, n); await $`git -C ${src} add -A && git -C ${src} -c user.name=Ada -c user.email=ada@example.com commit -q -m ${n}`.env({ ...process.env, GIT_COMMITTER_DATE: when, GIT_AUTHOR_DATE: when }).quiet(); }
+  await $`git clone -q --bare --shallow-since=2025-01-01T00:00:00Z file://${src} ${dst} && rm -rf ${src}`.quiet();
+  await expect(reachBack(dst)).rejects.toThrow("oldest commits not copied");
+});
+test("no ranked repo has more agent commits than commits", () => {
+  for (const raw of allScans()) { const e = estimate(raw); expect(e.signed + (e.likely?.commits ?? 0)).toBeLessThanOrEqual(e.commits); }
+}, 60_000);
 test("a history git can't finish reading is an error, not a small bill", async () => {
   const dir = await fixture(), first = (await $`git -C ${dir} rev-list --max-parents=0 HEAD`.text()).trim();
   const packs = (await $`ls ${dir}/objects/pack`.text()).split("\n").filter((f) => f.endsWith(".pack")), tmp = mkdtempSync(tmpdir() + "/pack-");

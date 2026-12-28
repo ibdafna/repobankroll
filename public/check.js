@@ -2,8 +2,8 @@
 // The page and the share images both use this file, so they always match. Paths come back plain; each side puts them on its own paper.
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), num = (n) => Math.round(n).toLocaleString("en-US");
 export const sig = (x, n = 3) => (x ? +x.toPrecision(n) : 0);
-export const short = (x) => (x >= 1e6 ? "$" + sig(x / 1e6) + "M" : x >= 1e4 ? "$" + sig(x / 1e3) + "K" : x >= 100 ? "$" + num(sig(x)) : x > 0 ? "$" + x.toFixed(2) : "$0");
 export const long = (x) => (x >= 100 ? "$" + num(sig(x)) : x > 0 ? "$" + x.toFixed(2) : "$0");
+export const short = (x) => (x >= 999500 ? "$" + sig(x / 1e6) + "M" : long(x)), tight = (x) => (x >= 1e4 && x < 999500 ? "$" + sig(x / 1e3) + "K" : short(x)); // in a sentence; where every letter counts
 let ems = () => 0; // how wide text is in the press type, in ems: by the page's canvas or the server's font file
 export const measureWith = (f) => { ems = f; };
 
@@ -56,5 +56,5 @@ export function digits(text, height) {
   for (const ch of text) { const g = GLYPH[ch]; if (g) for (let y = 0; y < 9; y++) { const b = parseInt(g.slice(y * 2, y * 2 + 2), 16); for (let i = 0; i < 7; i++) if (b & (64 >> i)) d += `M${((x + i) * q).toFixed(1)} ${(y * q).toFixed(1)}h${q.toFixed(1)}v${q.toFixed(1)}h-${q.toFixed(1)}z`; } x += 8.4; }
   return { d, width: x * q };
 }
-// Its place in the register, the commits read, and its tokens in millions.
+// Its place in the ranking, the commits read, and its tokens in millions.
 export const codes = (rank, commits, tokens) => `c${String(rank || 0).padStart(4, "0")}c a${String(commits).padStart(9, "0")}a ${String(Math.round(tokens / 1e6)).padStart(8, "0")}c`;
