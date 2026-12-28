@@ -2,7 +2,7 @@
 // from the full method; this is the same method with only the classifier that runs here, so it costs nothing and sends nothing out.
 // research/classify/free.py trains it, checks it and writes data/classifier.json. It never says which commit is an agent's.
 import { detect } from "./detect";
-import { isGenerated, run, each, commitOf } from "./git";
+import { isGenerated, run, each, commitOf, getFiles } from "./git";
 import { model, sizeFactor, type Likely } from "./estimate";
 import { DATA, type RawScan } from "./scan";
 import { clean } from "./clean";
@@ -57,7 +57,7 @@ async function sample(dir: string, counted: Set<string>, per: number, on: (share
     paths.set(sha.trim(), ps); if (ps.length <= 400) bs.forEach((b) => blobs.add(b));
   }
   blobs.delete("0".repeat(40)); on(0.2);
-  if (blobs.size) await run(["git", "-C", dir, "-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], { stdin: [...blobs].join("\n") + "\n", timeout: 120_000 });
+  await getFiles(dir, [...blobs]);
   on(0.6); let seen = 0;
   const one = async (x: (typeof chosen)[0]) => {
     const ps = paths.get(x.sha) ?? []; if (!ps.length || ps.length > 400) { seen++; return; }

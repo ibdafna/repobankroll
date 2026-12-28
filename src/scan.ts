@@ -2,7 +2,7 @@
 import { clone, readHistory, countFiles, type AgentCommit, type Watch } from "./git";
 import { anyPulls, branchesOf, pullsWith, PREFIXES, type Pulls } from "./branches";
 import type { Likely } from "./estimate";
-import { guarded, check, more as extend } from "./limits";
+import { guarded, check, timed, more as extend, type Spent } from "./limits";
 import { rm } from "node:fs/promises";
 import { rmSync, readdirSync, readFileSync, renameSync, existsSync } from "node:fs";
 
@@ -22,23 +22,23 @@ export function readSaved<T>(from: string): T | null {
 }
 
 // What a watched scan says as it goes. share: how far a stage is, 0 to 1. sized: signed commits whose size is now known, with what pricing them needs.
-export type Progress = { copying?: (share: number) => void; found?: Watch["found"]; sized?: (batch: AgentCommit[], repo: Pick<RawScan, "repo" | "files">) => void; checking?: (share: number) => void };
+export type Progress = { spent?: Spent; copying?: (share: number) => void; found?: Watch["found"]; sized?: (batch: AgentCommit[], repo: Pick<RawScan, "repo" | "files">) => void; checking?: (share: number) => void };
 // A visitor sees a figure as soon as the history is read: `first` gets that scan. Branch names are part of it when GitHub gives them the quick way. If not,
 // they come from its search, which allows only a few questions a minute, so they are read after that, and the scan returned at the end includes them. `first` returns false to skip them.
 // A visitor's scan, the kind with `first`, is held to the limits in limits.ts.
 export async function scan(repo: string, on: Progress = {}, known?: Record<number, string>, first?: (raw: RawScan) => Promise<boolean>, unmarked?: (dir: string, raw: RawScan, on?: (share: number) => void) => Promise<Likely | null | undefined>, about?: About): Promise<RawScan | null> {
   const disk = process.env.WORK_DIR ?? "/tmp", dir = `${disk}/scan-${crypto.randomUUID()}`;
   const work = async () => {
-    const got = await clone(repo, dir, on.copying);
+    const got = await timed("clone", () => clone(repo, dir, on.copying));
     if (got === "missing") return null;
     const files = got === "ok" ? await countFiles(dir) : undefined;
     let more = false; // whether branch names are still to come, from search
-    const quick = async (prs: number[]) => { const b = await branchesOf(repo, prs); more = !b; return b ?? {}; };
+    const quick = async (prs: number[]) => { const b = await timed("names", () => branchesOf(repo, prs)); more = !b; return b ?? {}; };
     const read = async (pulls?: Record<number, string> | typeof quick) => {
       const h = got === "quiet" ? { commits: [], total: 0, bots: 0, stated: 0, titles: {} } : await readHistory(dir, true, { found: on.found, sized: on.sized && ((batch) => on.sized!(batch, { repo, files })) }, pulls);
       on.checking?.(0);
       const raw: RawScan = { repo, scannedAt: new Date().toISOString(), ...h, ...(files ? { files } : {}), ...(about ? { about } : {}), ...(more ? { pending: true } : {}) };
-      if (unmarked && got === "ok") { const l = await unmarked(dir, raw, on.checking).catch((e) => { check(); console.log(repo, "unmarked work not read:", String(e)); return undefined; }); if (l !== undefined) raw.likely = l; }
+      if (unmarked && got === "ok") { const l = await timed("sample", () => unmarked(dir, raw, on.checking)).catch((e) => { check(); console.log(repo, "unmarked work not read:", String(e)); return undefined; }); if (l !== undefined) raw.likely = l; }
       if (unmarked && got === "quiet") raw.likely = null;
       return raw;
     };
@@ -58,7 +58,7 @@ export async function scan(repo: string, on: Progress = {}, known?: Record<numbe
     more = false; if (Object.keys(pulls).length) return await read(pulls);
     const { pending, ...same } = raw; return same;
   };
-  try { return first ? await guarded(dir, disk, work) : await work(); }
+  try { return first ? await guarded(dir, disk, work, on.spent) : await work(); }
   finally { await rm(dir, { recursive: true, force: true }).catch((e) => console.error(dir, "not deleted:", String(e))); }
 }
 export const hasScan = (repo: string) => existsSync(file(repo));

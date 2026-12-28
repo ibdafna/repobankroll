@@ -1,7 +1,7 @@
 // Reads a repo's history since January 2025 and returns every landed commit an agent signed.
 import { detect, toolOfBranch, type Detection } from "./detect";
 import { readFileSync, existsSync } from "node:fs";
-import { spawnGit, cap, check, breathe, LIMITS } from "./limits";
+import { spawnGit, cap, check, breathe, LIMITS, inGuard, timed } from "./limits";
 
 export const SINCE = "2025-01-01";
 export type AgentCommit = {
@@ -138,12 +138,6 @@ export async function readHistory(dir: string, withSizes = true, watch: Watch = 
       cap(blobs.size, LIMITS.files, "files changed");
     }, line.map((c) => c.sha), "--raw", "--no-abbrev", "--no-renames", "--format=%x01%H");
     if (raw.code) throw new Error("listing changes failed: " + raw.err.slice(0, 200));
-    const get = async (want: string[]) => {
-      for (let i = 0; i < want.length; i += 40_000) {
-        const f = await run(["git", "-C", dir, "-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], { stdin: want.slice(i, i + 40_000).join("\n") + "\n", timeout: 20 * 60_000 });
-        if (f.code) throw new Error("fetch failed: " + f.err.slice(0, 200));
-      }
-    };
     // Only the mixed commits need git to leave files out, so only they pay for the patterns; four at once.
     const size = (rec: string) => {
       const rows = rec.split("\n"), c = byId.get(rows[0]); if (!c) return;
@@ -170,7 +164,7 @@ export async function readHistory(dir: string, withSizes = true, watch: Watch = 
         const g = line[i].pr && !line[i].squash ? groups.get(line[i].pr)! : [line[i]];
         for (const c of g) { batch.push(c); for (const b of needs.get(c.sha) ?? []) want.push(b); } i += g.length;
       }
-      await Promise.all([get(want), measuring]);
+      await Promise.all([getFiles(dir, want), measuring]);
       measuring = measure(batch); measuring.catch(() => {}); // a failure is thrown where it is awaited
     }
     await measuring;
@@ -178,6 +172,17 @@ export async function readHistory(dir: string, withSizes = true, watch: Watch = 
   const used = new Set(out.map((c) => c.pr));
   for (const k in titles) if (!used.has(+k)) delete titles[k];
   return { commits: out, total, bots, stated, titles };
+}
+
+// The versions of files we need and don't have yet. GitHub now and then answers one such request very slowly while the next is quick, so for a
+// visitor a slow one is dropped and asked again.
+export async function getFiles(dir: string, want: string[]) {
+  const waits = inGuard() ? [45, 90, 240] : [20 * 60];
+  for (let i = 0; i < want.length; i += 40_000) for (let k = 0; ; k++) {
+    const f = await timed("files", () => run(["git", "-C", dir, "-c", "http.lowSpeedTime=20", "-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], { stdin: want.slice(i, i + 40_000).join("\n") + "\n", timeout: waits[k] * 1000 }));
+    if (!f.code) break; if (k + 1 >= waits.length) throw new Error("fetch failed: " + f.err.slice(0, 200));
+    await timed("retries", () => Bun.sleep(500));
+  }
 }
 
 export async function clone(repo: string, dir: string, onShare?: (share: number) => void, timeout = 40 * 60_000) {

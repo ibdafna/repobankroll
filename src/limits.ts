@@ -13,11 +13,13 @@ export const LIMITS = {
   commits: 400_000, files: 1_000_000,    // since January 2025, and changed by marked commits
 };
 export class TooBig extends Error {}
-type Guard = { stop: AbortController; clock: (minutes: number) => void };
+export type Spent = Record<string, number>; // seconds a scan waited for each thing, for the log
+type Guard = { stop: AbortController; clock: (minutes: number) => void; spent: Spent };
 const current = new AsyncLocalStorage<Guard>();
 export const inGuard = () => !!current.getStore();
 export const check = () => current.getStore()?.stop.signal.throwIfAborted();
 export const more = (minutes: number) => current.getStore()?.clock(minutes);
+export async function timed<T>(what: string, work: () => Promise<T>): Promise<T> { const g = current.getStore(), t = performance.now(); try { return await work(); } finally { if (g) g.spent[what] = (g.spent[what] ?? 0) + (performance.now() - t) / 1000; } }
 export const cap = (n: number, max: number, what: string) => { if (n > max && inGuard()) throw new TooBig(what); };
 
 // Output that is ready is handed over without a break, so whatever reads a lot of it calls this now and then to let the site answer visitors.
@@ -31,14 +33,14 @@ async function sizeOf(dir: string) {
 }
 export const freeDisk = async (dir: string) => { const s = await statfs(dir); return s.bavail * s.bsize; };
 
-export async function guarded<T>(dir: string, disk: string, work: () => Promise<T>): Promise<T> {
+export async function guarded<T>(dir: string, disk: string, work: () => Promise<T>, spent: Spent = {}): Promise<T> {
   if ((await freeDisk(disk)) < LIMITS.free + LIMITS.disk) throw new Error("the disk is nearly full"); // room for this scan before it starts
   const stop = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined;
   const clock = (minutes: number) => { clearTimeout(timer); timer = setTimeout(() => stop.abort(new TooBig("time")), minutes * 60_000); };
   let looking = false;
   const watch = setInterval(async () => { if (looking) return; looking = true; try { if ((await sizeOf(dir)) > LIMITS.disk || (await freeDisk(disk)) < LIMITS.free) stop.abort(new TooBig("disk")); } catch {} looking = false; }, 500);
   clock(LIMITS.minutes);
-  try { return await current.run({ stop, clock }, work); }
+  try { return await current.run({ stop, clock, spent }, work); }
   catch (e) { throw stop.signal.aborted ? stop.signal.reason : e; }
   finally { clearTimeout(timer); clearInterval(watch); }
 }

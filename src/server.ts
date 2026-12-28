@@ -4,7 +4,8 @@ import { FAMILIES, model, LIKELY, runningUsd } from "./estimate";
 import { SITE, HEADLINES, cardSvg, frontSvg, homeSvg, blankSvg, badgeSvg, png } from "./card";
 import { short, long, inWords, payee, num } from "../public/check.js";
 import { findLikely, classifier } from "./unmarked";
-import { TooBig, LIMITS } from "./limits";
+import { TooBig, LIMITS, type Spent } from "./limits";
+import { logLine } from "./log";
 import { SINCE, run } from "./git";
 import { elsewhere } from "./home";
 import { gzipSync, gunzipSync } from "bun";
@@ -17,7 +18,7 @@ type Job = {
   share?: number;                                   // how far the copying or the checking is, 0 to 1
   why?: "missing" | "big"; error?: string; recheck?: boolean; // recheck: there is a figure, and branch names may still change it
   refresh?: boolean;                                // nobody asked for it: a saved figure is a day old and is checked again in the background
-  ip?: string; asked: number; began?: number; read?: number; facts?: Promise<void>; info?: any;
+  spent: Spent; ip?: string; asked: number; began?: number; read?: number; facts?: Promise<void>; info?: any;
 };
 const jobs = new Map<string, Job>(), queue: Job[] = [], WORKERS = +(process.env.SCAN_WORKERS ?? 2), LATER = 2; // LATER: copies kept at once for a second look, on top of the scans
 const OPEN = process.env.SCANS !== "off", HOURLY = +(process.env.SCANS_PER_HOUR ?? 1500); // SCANS=off stops new scans and leaves the rest of the site up
@@ -59,6 +60,7 @@ function pump() {
         const e = getEntry(job.repo); if (isRanked(job.repo) || (e && fresh(e))) { job.state = "done"; return; }
         let one: unknown;
         const raw = await scan(job.repo, {
+          spent: job.spent,
           copying: (x) => { job.share = Math.max(job.share ?? 0, x); },
           found: (commits, signed) => { job.commits = commits; job.signed = signed; job.priced = job.usd = 0; job.share = 1; job.state = "pricing"; job.read = Date.now(); },
           sized: (batch, r) => { job.priced! += batch.length; job.usd! += runningUsd(r, batch); },
@@ -73,7 +75,7 @@ function pump() {
         if (!raw) return fail(job, "missing", `GitHub has no public repo called ${job.repo}. Check the spelling. We can't read private repos.`);
         if (raw !== one) await store(raw);
       } catch (e) {
-        console.error(job.repo, e); if (shown) return;
+        logLine(`${job.repo} ${String(e).slice(0, 300)}`); console.error(job.repo, e); if (shown) return;
         if (e instanceof TooBig) fail(job, "big", "It ran past what one scan may use here."); else fail(job, undefined, "The scan didn't finish. Try again in a few minutes.");
       }
       finally { if (job.recheck) rechecks--; job.recheck = false; free(); forget(job); if (!shown) note(job); }
@@ -83,11 +85,11 @@ function pump() {
 // One line a scan for the log: how long it waited, copied and priced. Never who asked for it.
 function note(job: Job) {
   const s = (a?: number, b?: number) => (a && b ? ((b - a) / 1000).toFixed(1) + "s" : "-"), now = Date.now();
-  console.log(`scan ${job.repo} ${job.refresh ? "refresh" : "pasted"}: ${job.state}${job.why ? " (" + job.why + ")" : ""}, ${job.commits ?? "?"} commits, waited ${s(job.asked, job.began ?? now)}, copied ${s(job.began, job.read ?? now)}, priced ${s(job.read, now)}`);
+  logLine(`scan ${job.repo} ${job.refresh ? "refresh" : "pasted"}: ${job.state}${job.why ? " (" + job.why + ")" : ""}, ${job.commits ?? "?"} commits, waited ${s(job.asked, job.began ?? now)}, copied ${s(job.began, job.read ?? now)}, priced ${s(job.read, now)}${Object.entries(job.spent).map(([k, v]) => `, ${k} ${v.toFixed(1)}s`).join("")}`);
 }
 // What the page is told. ahead: scans that finish or start before this one; wait: about how many seconds until it starts.
 function tell(job: Job) {
-  const { ip, asked, began, read, facts, info, refresh, ...open } = job; if (job.state !== "waiting") return open;
+  const { spent, ip, asked, began, read, facts, info, refresh, ...open } = job; if (job.state !== "waiting") return open;
   const i = queue.indexOf(job), left = [...active].map((j) => Math.max(1, (j.eta ?? 10) - (Date.now() - (j.began ?? Date.now())) / 1000)), before = queue.slice(0, Math.max(0, i)).map((j) => j.eta ?? 10);
   return { ...open, ahead: i + active.size, wait: Math.round([...left, ...before].reduce((a, x) => a + x, 0) / WORKERS) };
 }
@@ -174,7 +176,7 @@ for (const n of new Bun.Glob("**/*.{js,css,svg,woff2}").scanSync(pub)) { const f
 let tick = performance.now(), used = process.resourceUsage();
 setInterval(() => {
   const now = performance.now(), late = now - tick - 250, u = process.resourceUsage();
-  if (late > 700) console.warn(`stood still ${(late / 1000).toFixed(1)}s: ${((u.userCPUTime + u.systemCPUTime - used.userCPUTime - used.systemCPUTime) / 1e6).toFixed(1)}s computing, ${u.majorPageFault - used.majorPageFault} reads from disk to memory, ${u.involuntaryContextSwitches - used.involuntaryContextSwitches} times put aside; ${[...jobs.values()].filter((j) => !over(j) || j.recheck).map((j) => `${j.repo} ${j.state}${j.recheck ? ", second look" : ""}`).join("; ") || "no scans"}`);
+  if (late > 700) logLine(`stood still ${(late / 1000).toFixed(1)}s: ${((u.userCPUTime + u.systemCPUTime - used.userCPUTime - used.systemCPUTime) / 1e6).toFixed(1)}s computing, ${u.majorPageFault - used.majorPageFault} reads from disk to memory, ${u.involuntaryContextSwitches - used.involuntaryContextSwitches} times put aside; ${[...jobs.values()].filter((j) => !over(j) || j.recheck).map((j) => `${j.repo} ${j.state}${j.recheck ? ", second look" : ""}`).join("; ") || "no scans"}`);
   tick = now; used = u;
 }, 250).unref();
 // The first use of git and of the classifier reads them from a cold disk. That happens here, before anyone is waiting.
@@ -182,6 +184,7 @@ if (OPEN) { const g = await run(["git", "version"]); if (g.code) console.error("
 
 const server = Bun.serve({
   port: +(process.env.PORT ?? 3000), hostname: process.env.HOST ?? "0.0.0.0", development: false,
+  idleTimeout: 255, // seconds, the most there is. The proxy in front keeps connections for later, and one we close just as it is used again is a 502 for a visitor
   error(e) { console.error(e); return new Response("Something went wrong here. Try again in a minute.", { status: 500 }); },
   async fetch(req, srv) {
     const url = new URL(req.url), path = url.pathname;
@@ -233,7 +236,7 @@ const server = Bun.serve({
         if (!refresh && mine >= 2) return json({ error: "Two of your scans are still running. Try again when one is done." }, 429);
         if (!refresh && !mayScan(ip)) return json({ error: "That is ten scans in an hour. Try again later." }, 429);
         if (!refresh && !anyoneMayScan("all")) return json({ error: "Many people are scanning right now. Try again in a few minutes." }, 503);
-        const j: Job = { repo: known?.repo ?? repo, state: "waiting", ip, refresh, asked: Date.now() }; jobs.set(key, j); j.facts = lookUp(j).catch((e) => console.error(j.repo, "not looked up:", String(e))); const at = refresh ? -1 : queue.findIndex((x) => x.refresh); if (at < 0) queue.push(j); else queue.splice(at, 0, j); pump(); // what someone pasted goes before every refresh
+        const j: Job = { repo: known?.repo ?? repo, state: "waiting", ip, refresh, asked: Date.now(), spent: {} }; jobs.set(key, j); j.facts = lookUp(j).catch((e) => console.error(j.repo, "not looked up:", String(e))); const at = refresh ? -1 : queue.findIndex((x) => x.refresh); if (at < 0) queue.push(j); else queue.splice(at, 0, j); pump(); // what someone pasted goes before every refresh
         await Promise.race([j.facts, Bun.sleep(1500)]); // so the first answer already says how big it is, or that it can't be read
         return json(tell(j), 202);
       }
@@ -244,4 +247,4 @@ const server = Bun.serve({
     return new Response("Not found", { status: 404 });
   },
 });
-console.log(`${SITE} on http://localhost:${server.port}, ${getRanked().length} repos`);
+logLine(`${SITE} on http://localhost:${server.port}, ${getRanked().length} repos`);
