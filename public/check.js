@@ -49,7 +49,6 @@ export function rosette(months, cx, cy, radius) {
   }
   return p;
 }
-export const waves = (id, color) => `<pattern id="${id}" width="28" height="7" patternUnits="userSpaceOnUse"><path d="M-7 3.5Q0 -1 7 3.5T21 3.5T35 3.5" fill="none" stroke="${color}" stroke-width=".9"/></pattern>`;
 // The digits banks print along the bottom, on a grid 7 by 9, a byte a row. a and c are the two marks between them.
 const GLYPH = { 0: "3e222222222222223e", 1: "3808080808" + "3e3e3e3e", 2: "3c0404043c2030303c", 3: "3c04043c0e0e0e0e3e", 4: "3030303036363f0606", 5: "1e1010101e0202021e", 6: "382820203e2222223e", 7: "3e3202060c08080808", 8: "1c14141c363636363e", 9: "3e22223e0606060606", a: "404c4c40404c4c4040", c: "505050565656505050" };
 export function digits(text, height) {

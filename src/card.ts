@@ -1,7 +1,7 @@
 // The share images, 1200 by 630: a repo's check, or its front page. Social sites show one when someone posts a link. Also the README badge.
 import { renderAsync } from "@resvg/resvg-js";
 import opentype from "opentype.js";
-import { esc, num, short, tight, long, inWords, press, pressed, ribs, waves, signature, rosette, digits, codes, measureWith } from "../public/check.js";
+import { esc, num, short, tight, long, inWords, press, pressed, ribs, signature, rosette, digits, codes, measureWith } from "../public/check.js";
 
 export const SITE = process.env.SITE_NAME ?? "Repo Bankroll";
 const A = new URL("../assets/", import.meta.url).pathname;
@@ -48,7 +48,7 @@ function checkSvg(c: Check) {
   out.push(`<path transform="translate(682 418) scale(.995 1.2)" d="${signature(c.months)}" fill="none" stroke="${BLUE}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`); rule(690, R, 524);
   out.push(text("sans", c.address, R, 552, fit("sans", c.address, 24, 440), INK, { anchor: "end" }));
   const d = digits(c.codes, 22); out.push(`<path transform="translate(${L} 554)" d="${d.d}" fill="${INK}"/>`);
-  return frame(`<defs>${waves("waves", LACE)}${ribs("ribs", RED)}<clipPath id="paper"><rect x="30" y="30" width="1140" height="570"/></clipPath></defs><g clip-path="url(#paper)"><rect x="30" y="30" width="1140" height="570" fill="${PAPER}"/><rect x="30" y="30" width="1140" height="570" fill="url(#waves)"/><path d="${rosette(c.months, 620, 320, 330)}" fill="none" stroke="${LACE}" stroke-width="1.1"/></g>${out.join("")}`, COVER);
+  return frame(`<defs>${ribs("ribs", RED)}<clipPath id="paper"><rect x="30" y="30" width="1140" height="570"/></clipPath></defs><g clip-path="url(#paper)"><rect x="30" y="30" width="1140" height="570" fill="${PAPER}"/><path d="${rosette(c.months, 620, 320, 330)}" fill="none" stroke="${LACE}" stroke-width="1.1"/></g>${out.join("")}`, COVER);
 }
 const address = (c: { host: string; repo: string }) => (width("sans", `${c.host}/${c.repo}`, 24) <= 560 ? `${c.host}/${c.repo}` : c.host);
 export function cardSvg(c: CardInput) {

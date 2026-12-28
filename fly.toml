@@ -10,7 +10,7 @@ primary_region = "iad"
   PUBLIC_URL = "https://repobankroll.com" # the address in every link and image
   DATA_DIR = "/data/repobankroll"
   WORK_DIR = "/data/work"
-  SCANS_PER_HOUR = "300" # what two shared CPUs can keep up; 1500 on two dedicated ones (load test, December 28, 2026)
+  SCANS_PER_HOUR = "1500" # for two dedicated CPUs; back to 300 with the shared ones by January 4, 2027
 
 [[mounts]]
   source = "repobankroll_data"
@@ -36,5 +36,5 @@ primary_region = "iad"
   path = "/"
 
 [[vm]]
-  size = "shared-cpu-2x"
-  memory = "2gb"
+  size = "performance-2x"
+  memory = "4gb"

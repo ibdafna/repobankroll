@@ -29,17 +29,17 @@ function fill(f = face, fresh) { // write what has changed; fresh: ink it in, as
   if (moved || was.codes !== f.codes) { const h = small ? 15 : 22, d = digits(f.codes ?? "", h), m = $("#micr"); m.setAttribute("viewBox", `0 0 ${Math.max(1, d.width).toFixed(1)} ${h}`); m.setAttribute("width", Math.min(w, d.width).toFixed(0)); m.setAttribute("height", h); m.firstElementChild.setAttribute("d", d.d); }
   fill.was = { ...f, w };
 }
-const q = $("#q"), fitName = () => { const n = q.value.length; q.style.fontSize = n ? Math.max(10, Math.min(parseFloat(getComputedStyle($("#payee")).fontSize), (q.clientWidth - 28) / (n * .603))).toFixed(1) + "px" : ""; };
+const q = $("#q"), fitName = () => { ready(); const n = q.value.length; q.style.fontSize = n ? Math.max(10, Math.min(parseFloat(getComputedStyle($("#payee")).fontSize), (q.clientWidth - 28) / (n * .603))).toFixed(1) + "px" : ""; };
 new ResizeObserver(() => { fill(); fitName(); }).observe($("#words"));
 
 /* ---------- The voucher under it ---------- */
 const WORD = { gpt: "GPT", glm: "GLM", deepseek: "DeepSeek", minimax: "MiniMax" }, LIKELY = "Likely agent work, no mark";
 const pretty = (m) => (m.includes(",") ? m.replace("model not named", "model unknown") : m.split("-").map((w) => WORD[w] ?? (/^[vkm]?\d/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ").replace(/(\d) (\d)/, "$1.$2"));
 const makers = () => { const by = new Map(); D.families.forEach((f, i) => by.set(f.maker, (by.get(f.maker) ?? 0) + D.totals.fam[i])); by.delete("No mark"); return [...by].map(([name, usd]) => ({ name, usd })).sort((a, b) => b.usd - a.usd); };
-const pairs = (l) => l.filter(Boolean).flatMap(([a, b]) => [el("dt", { textContent: a }), el("dd", { className: "typed", textContent: b })]);
+const pairs = (l) => l.filter(Boolean).flatMap(([a, b]) => [el("dt", { textContent: a }), el("dd", { textContent: b })]);
 function voucher(d) {
   const months = sums(d.months), named = (d.all ? makers() : d.models.filter((m) => m.name !== LIKELY)), top = named.slice(0, 6), rest = named.slice(6).reduce((a, m) => a + m.usd, 0) + Math.max(0, (d.marked ?? 0) - named.reduce((a, m) => a + m.usd, 0));
-  $("#paid").replaceChildren(...pairs([...top.map((m) => [d.all ? m.name : pretty(m.name), usd(m.usd)]), rest > .005 * d.usd && ["Other models", usd(rest)], d.likely?.usd > 0 && [LIKELY, usd(d.likely.usd)], d.usd <= 0 && ["AI agents", "$0"]]));
+  $("#paid").replaceChildren(...pairs([d.likely?.usd > 0 && ["Unmarked commits", usd(d.likely.usd)], ...top.map((m) => [d.all ? m.name : pretty(m.name), usd(m.usd)]), rest > .005 * d.usd && ["Other models", usd(rest)], d.usd <= 0 && ["AI agents", "$0"]]));
   $("#facts").replaceChildren(...pairs([d.low != null && d.usd > 0 && ["Likely range", `${usd(d.low)} to ${usd(d.high)}`], ["Commits read", num(d.commits)], ["By agents", num(d.signed + (d.likely?.commits ?? 0))], d.usd > 0 && ["Tokens", tok(d.tokens)], d.usd > 0 && ["Biggest month", monthOf(months.indexOf(Math.max(...months)))],
     ranked(d) && !d.all && [d.added ? "Would rank" : "Rank", `${num(d.rank)} of ${num(D.totals.repos)}`]]));
   $("#post").classList.toggle("main", !d.all); $("#all").hidden = !!d.all;
@@ -50,7 +50,7 @@ function details(d) {
   return [
     el("p", { className: "sum-up" }, d.likely ? `${usd(d.marked)} of this is in ${num(d.signed)} commits an agent marked. The other ${usd(d.likely.usd)} is our estimate for ${num(d.likely.of)} unmarked commits. Going by a sample, ${d.likely.share > 0.985 ? "nearly all" : "about " + pct(d.likely.share)} of them look like agent work. ` : d.checked ? d.usd > 0 ? "We checked the unmarked commits too and found no likely agent work. " : `We read ${num(d.commits)} commits since January 2025 and found no sign of an AI agent. ` : "Its unmarked commits could not be checked, so only the marked ones are counted. ",
       d.shared ? `${num(d.shared.commits)} commits came from ${d.shared.source} and count there. ` : "", d.perPr.count > 5 ? `A typical pull request with agent work cost ${usd(d.perPr.median)}. ` : "", el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })),
-    d.prs.length ? el("table", {}, el("caption", {}, "Most expensive changes, by our estimate", d.prs.some((p) => p.lines > 8000) ? el("small", { textContent: "We price a change over 8,000 lines as 8,000, the most our records cover well, so some share a price." }) : ""), el("thead", {}, el("tr", {}, ...["Change", "Lines", "Tokens", "Cost"].map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...d.prs.map((p) => el("tr", {}, el("td", {}, el("a", { href: p.pr ? `${gh}/pull/${p.pr}` : `${gh}/commit/${p.sha}`, target: "_blank", rel: "noopener", textContent: (p.pr ? `#${p.pr} ` : "") + p.title })), r(num(p.lines)), r(tok(p.tokens)), r(usd(p.usd)))))) : null,
+    d.prs.length ? el("table", {}, el("caption", {}, "Most expensive changes, estimated", d.prs.some((p) => p.lines > 8000) ? el("small", { textContent: "Changes over 8,000 lines are priced as 8,000." }) : ""), el("thead", {}, el("tr", {}, ...["Change", "Lines", "Tokens", "Cost"].map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...d.prs.map((p) => el("tr", {}, el("td", {}, el("a", { href: p.pr ? `${gh}/pull/${p.pr}` : `${gh}/commit/${p.sha}`, target: "_blank", rel: "noopener", textContent: (p.pr ? `#${p.pr} ` : "") + p.title })), r(num(p.lines)), r(tok(p.tokens)), r(usd(p.usd)))))) : null,
   ].filter(Boolean);
 }
 function print(d) {
@@ -61,6 +61,7 @@ function print(d) {
 // Another repo gets its own place in the history, so Back returns to the check before it. The same repo in other letters, or its new name, does not.
 let at = location.pathname;
 const address = (repo, same) => { const to = repo ? "/" + repo : "/"; if (LIVE) try { history[same || to.toLowerCase() === at.toLowerCase().replace(/(.)\/$/, "$1") ? "replaceState" : "pushState"](null, "", to); at = to; } catch {} };
+const ready = () => $("#desk").classList.toggle("written", !shown.all && q.value.trim() === shown.repo); // the check is written, so posting it is the next step
 const say = (t) => ($("#status").textContent = t), remark = (t) => ($("#note").textContent = t);
 function show(d, quiet) {
   const was = going?.j.repo; leave(); remark(""); shown = d; q.value = d.all ? "" : d.repo; fitName(); fill(faceOf(d), true); print(d); address(d.all ? "" : d.repo, was && !d.all && was !== d.repo && at === "/" + was);
@@ -79,14 +80,14 @@ const list = $("#rows"), nodes = new Map(); let sort = "cost", limit = 50, filte
 const order = { cost: (a, b) => a.n - b.n, stars: (a, b) => b.st - a.st, share: (a, b) => b.a / b.c - a.a / a.c }, share_ = (r) => pct(Math.min(1, r.a / r.c));
 function node(r) {
   let n = nodes.get(r.r); if (n) return n; const [own, name] = r.r.split("/");
-  const b = el("button", { type: "button", className: "row" }, el("span", { className: "rank" }), el("span", { className: "repo" }, own + "/", el("wbr"), el("b", { textContent: name })), el("span", { className: "cost", textContent: usd(r.u) }), el("span", { className: "sofar" }), el("span", { className: "share", textContent: share_(r) }), el("span", { className: "srank", textContent: r.s ? num(r.s) : "Yours" }));
+  const b = el("button", { type: "button", className: "row" }, el("span", { className: "rank" }), el("span", { className: "repo" }, own + "/", el("wbr"), el("b", { textContent: name })), el("span", { className: "cost", textContent: usd(r.u) }), el("span", { className: "share", textContent: share_(r) }), el("span", { className: "srank", textContent: r.s ? num(r.s) : "Yours" }));
   b.onclick = () => open(r.r); n = el("li", {}, b); nodes.set(r.r, n); return n;
 }
 function render(move) {
   list.dataset.sort = sort; const q = filter.toLowerCase(), vis = rows.filter((r) => !q || r.r.toLowerCase().includes(q)).sort(order[sort]), was = new Map();
   if (move && !calm) for (const n of list.children) was.set(n, n.getBoundingClientRect().top);
-  const top = vis.slice(0, limit); list.replaceChildren(...top.map(node)); let total = 0; const sofar = new Map([...rows].sort(order.cost).map((r) => [r.r, (total += r.u)]));
-  top.forEach((r, i) => { const b = node(r).firstChild, at = q ? (sort === "stars" ? r.s ?? "" : r.n) : i + 1; b.querySelector(".sofar").textContent = usd(sofar.get(r.r)); b.querySelector(".rank").textContent = at; b.ariaLabel = `${at}. ${r.r}, estimated ${usd(r.u)}, ${share_(r)} of commits by agents${r.s ? `, number ${num(r.s)} by stars` : ""}`; }); // the column names are only on screen
+  const top = vis.slice(0, limit); list.replaceChildren(...top.map(node));
+  top.forEach((r, i) => { const b = node(r).firstChild, at = q ? (sort === "stars" ? r.s ?? "" : r.n) : i + 1; b.querySelector(".rank").textContent = at; b.ariaLabel = `${at}. ${r.r}, estimated ${usd(r.u)}, ${share_(r)} of commits by agents${r.s ? `, number ${num(r.s)} by stars` : ""}`; }); // the column names are only on screen
   $("#more").hidden = vis.length <= limit; $("#none").hidden = vis.length > 0;
   if (move && !calm) for (const n of list.children) { const y = n.getBoundingClientRect().top; if (y > innerHeight * 1.5) break; const d = was.has(n) ? was.get(n) - y : 60; if (Math.abs(d) > 1) n.animate([{ transform: `translateY(${Math.max(-1400, Math.min(1400, d))}px)`, opacity: was.has(n) ? 1 : 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }); }
 }
@@ -262,7 +263,7 @@ function scatter() {
   const c = $("#scatter"), w = c.clientWidth, h = c.clientHeight, r = Math.min(2, devicePixelRatio), g = c.getContext("2d"); if (!w) return;
   c.width = w * r; c.height = h * r; g.scale(r, r);
   const pad = [8, 8, 34, 58], X = (l) => pad[3] + (Math.log10(l) / 4) * (w - pad[3] - pad[1]), Y = (t) => pad[0] + (1 - (Math.log10(t) - 4.5) / 4.5) * (h - pad[0] - pad[2]);
-  g.font = '500 14px "Libre Franklin"'; g.fillStyle = css("--soft"); g.strokeStyle = css("--hair"); g.lineWidth = 1; g.beginPath();
+  g.font = '400 15px "Libre Franklin"'; g.fillStyle = css("--soft"); g.strokeStyle = css("--hair"); g.lineWidth = 1; g.beginPath();
   g.textAlign = "right"; g.textBaseline = "middle"; for (const [t, s] of [[1e5, "100K"], [1e6, "1M"], [1e7, "10M"], [1e8, "100M"], [1e9, "1B"]]) { g.moveTo(pad[3], Y(t)); g.lineTo(w - pad[1], Y(t)); g.fillText(s, pad[3] - 8, Y(t) + (t === 1e9 ? 5 : 0)); }
   g.textBaseline = "top"; g.textAlign = "center"; for (const l of w < 480 ? [1, 10, 100, 10000] : [1, 10, 100, 1000, 10000]) { g.textAlign = l < 1e4 ? "center" : "right"; g.fillText(num(l), l < 1e4 ? X(l) : w, h - 26); } g.stroke();
   for (const [l, t, k] of K.points) { g.fillStyle = css(k ? "--dot1" : "--dot2"); g.globalAlpha = 0.5; g.beginPath(); g.arc(X(Math.min(l, 1e4)), Y(Math.max(4e4, Math.min(t, 1e9))), 2.4, 0, 7); g.fill(); } g.globalAlpha = 1;
