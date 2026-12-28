@@ -23,20 +23,20 @@ const faceOf = (d) => ({ repo: d.all ? "" : d.repo, no: !d.all && !d.added && ra
 const put = (id, t) => { const n = $(id); if (n.textContent !== t) n.textContent = t; };
 function fill(f = face, fresh) { // write what has changed; fresh: ink it in, as when a check is first written
   const w = $("#words").clientWidth, was = fresh ? {} : fill.was ?? {}; face = f; if (!f || !w) return; const small = w < 640, moved = was.w !== w;
-  put("#no", f.no); put("#date", f.date); put("#payee", f.payee); put("#amount", f.amount); put("#memo", f.memo); put("#span", f.months?.some((m) => m > 0) ? `Monthly spend, Jan 2025 to ${monthOf(f.months.length - 1)}` : "");
+  put("#no", f.no); put("#date", f.date); put("#payee", f.payee); put("#amount", f.amount); put("#memo", f.memo); put("#span", f.months?.some((m) => m > 0) ? "Monthly spend since Jan 2025" : "");
   if (moved || was.words !== f.words || was.ink !== f.ink) { const p = press(f.words, w, small ? 224 : 150, small ? 92 : 124, small ? 3 : 2); $("#words").classList.remove("stamp"); /* or every new amount would be revealed from the left again */ $("#words").innerHTML = `<svg width="${w}" height="${p.height.toFixed(0)}" viewBox="0 0 ${w} ${p.height.toFixed(0)}" role="img" aria-label="${esc(f.words)}">${pressed(p, f.ink)}</svg>`; }
   if (fresh || was.months !== f.months) { $("#lace").setAttribute("d", rosette(f.months ?? [], 660, 270, 330)); const s = $("#sig path"); s.setAttribute("d", f.months ? signature(f.months) : "M0 0"); if (fresh && !calm && f.months) { const n = s.getTotalLength() * 3; s.style.setProperty("--n", n); s.classList.remove("sign"); s.getBoundingClientRect(); s.classList.add("sign"); $("#words").classList.remove("stamp"); $("#words").getBoundingClientRect(); $("#words").classList.add("stamp"); } }
   if (moved || was.codes !== f.codes) { const h = small ? 15 : 22, d = digits(f.codes ?? "", h), m = $("#micr"); m.setAttribute("viewBox", `0 0 ${Math.max(1, d.width).toFixed(1)} ${h}`); m.setAttribute("width", Math.min(w, d.width).toFixed(0)); m.setAttribute("height", h); m.firstElementChild.setAttribute("d", d.d); }
   fill.was = { ...f, w };
 }
-const q = $("#q"), fitName = () => { ready(); const n = q.value.length; q.style.fontSize = n ? Math.max(10, Math.min(parseFloat(getComputedStyle($("#payee")).fontSize), (q.clientWidth - 28) / (n * .603))).toFixed(1) + "px" : ""; };
+const q = $("#q"), fitName = () => { ready(); const n = q.value.length; q.style.fontSize = n ? Math.max(q === document.activeElement ? 16 : 10, /* an iPhone zooms the page into smaller text */ Math.min(parseFloat(getComputedStyle($("#payee")).fontSize), (q.clientWidth - 28) / (n * .603))).toFixed(1) + "px" : ""; };
 new ResizeObserver(() => { fill(); fitName(); }).observe($("#words"));
 
 /* ---------- The voucher under it ---------- */
 const WORD = { gpt: "GPT", glm: "GLM", deepseek: "DeepSeek", minimax: "MiniMax" }, LIKELY = "Likely agent work, no mark";
 const pretty = (m) => (m.includes(",") ? m.replace("model not named", "model unknown") : m.split("-").map((w) => WORD[w] ?? (/^[vkm]?\d/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ").replace(/(\d) (\d)/, "$1.$2"));
 const makers = () => { const by = new Map(); D.families.forEach((f, i) => by.set(f.maker, (by.get(f.maker) ?? 0) + D.totals.fam[i])); by.delete("No mark"); return [...by].map(([name, usd]) => ({ name, usd })).sort((a, b) => b.usd - a.usd); };
-const pairs = (l) => l.filter(Boolean).flatMap(([a, b]) => [el("dt", { textContent: a }), el("dd", { textContent: b })]);
+const pairs = (l) => l.filter(Boolean).map(([a, b]) => el("div", {}, el("dt", { textContent: a }), el("dd", { textContent: b })));
 function voucher(d) {
   const months = sums(d.months), named = (d.all ? makers() : d.models.filter((m) => m.name !== LIKELY)), top = named.slice(0, 6), rest = named.slice(6).reduce((a, m) => a + m.usd, 0) + Math.max(0, (d.marked ?? 0) - named.reduce((a, m) => a + m.usd, 0));
   $("#paid").replaceChildren(...pairs([d.likely?.usd > 0 && ["Unmarked commits", usd(d.likely.usd)], ...top.map((m) => [d.all ? m.name : pretty(m.name), usd(m.usd)]), rest > .005 * d.usd && ["Other models", usd(rest)], d.usd <= 0 && ["AI agents", "$0"]]));
@@ -48,8 +48,8 @@ function details(d) {
   if (d.all) return [];
   const gh = "https://github.com/" + d.repo, r = (t) => el("td", { className: "r", textContent: t });
   return [
-    el("p", { className: "sum-up" }, d.likely ? `${usd(d.marked)} of this is in ${num(d.signed)} commits an agent marked. The other ${usd(d.likely.usd)} is our estimate for ${num(d.likely.of)} unmarked commits. Going by a sample, ${d.likely.share > 0.985 ? "nearly all" : "about " + pct(d.likely.share)} of them look like agent work. ` : d.checked ? d.usd > 0 ? "We checked the unmarked commits too and found no likely agent work. " : `We read ${num(d.commits)} commits since January 2025 and found no sign of an AI agent. ` : "Its unmarked commits could not be checked, so only the marked ones are counted. ",
-      d.shared ? `${num(d.shared.commits)} commits came from ${d.shared.source} and count there. ` : "", d.perPr.count > 5 ? `A typical pull request with agent work cost ${usd(d.perPr.median)}. ` : "", el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })),
+    el("p", { className: "sum-up" }, d.likely ? `${usd(d.marked)} of this is in ${plural(d.signed, "commit")} an agent marked. The other ${usd(d.likely.usd)} is our estimate for ${plural(d.likely.of, "unmarked commit")}. Going by a sample, ${d.likely.share > 0.985 ? "nearly all" : "about " + pct(d.likely.share)} of them look like agent work. ` : d.checked ? d.usd > 0 ? "We checked the unmarked commits too and found no likely agent work. " : `We read ${plural(d.commits, "commit")} since January 2025 and found no sign of an AI agent. ` : "Its unmarked commits could not be checked, so only the marked ones are counted. ",
+      d.shared ? `${plural(d.shared.commits, "commit")} came from ${d.shared.source} and ${d.shared.commits === 1 ? "counts" : "count"} there. ` : "", d.perPr.count > 5 ? `A typical pull request with agent work cost ${usd(d.perPr.median)}. ` : "", el("a", { href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" })),
     d.prs.length ? el("table", {}, el("caption", {}, "Most expensive changes, estimated", d.prs.some((p) => p.lines > 8000) ? el("small", { textContent: "Changes over 8,000 lines are priced as 8,000." }) : ""), el("thead", {}, el("tr", {}, ...["Change", "Lines", "Tokens", "Cost"].map((h, i) => el("th", { textContent: h, scope: "col", className: i ? "r" : "" })))), el("tbody", {}, ...d.prs.map((p) => el("tr", {}, el("td", {}, el("a", { href: p.pr ? `${gh}/pull/${p.pr}` : `${gh}/commit/${p.sha}`, target: "_blank", rel: "noopener", textContent: (p.pr ? `#${p.pr} ` : "") + p.title })), r(num(p.lines)), r(tok(p.tokens)), r(usd(p.usd)))))) : null,
   ].filter(Boolean);
 }
@@ -83,15 +83,13 @@ function node(r) {
   const b = el("button", { type: "button", className: "row" }, el("span", { className: "rank" }), el("span", { className: "repo" }, own + "/", el("wbr"), el("b", { textContent: name })), el("span", { className: "cost", textContent: usd(r.u) }), el("span", { className: "share", textContent: share_(r) }), el("span", { className: "srank", textContent: r.s ? num(r.s) : "Yours" }));
   b.onclick = () => open(r.r); n = el("li", {}, b); nodes.set(r.r, n); return n;
 }
-function render(move) {
-  list.dataset.sort = sort; const q = filter.toLowerCase(), vis = rows.filter((r) => !q || r.r.toLowerCase().includes(q)).sort(order[sort]), was = new Map();
-  if (move && !calm) for (const n of list.children) was.set(n, n.getBoundingClientRect().top);
+function render() {
+  list.dataset.sort = sort; const q = filter.toLowerCase(), vis = rows.filter((r) => !q || r.r.toLowerCase().includes(q)).sort(order[sort]);
   const top = vis.slice(0, limit); list.replaceChildren(...top.map(node));
   top.forEach((r, i) => { const b = node(r).firstChild, at = q ? (sort === "stars" ? r.s ?? "" : r.n) : i + 1; b.querySelector(".rank").textContent = at; b.ariaLabel = `${at}. ${r.r}, estimated ${usd(r.u)}, ${share_(r)} of commits by agents${r.s ? `, number ${num(r.s)} by stars` : ""}`; }); // the column names are only on screen
   $("#more").hidden = vis.length <= limit; $("#none").hidden = vis.length > 0;
-  if (move && !calm) for (const n of list.children) { const y = n.getBoundingClientRect().top; if (y > innerHeight * 1.5) break; const d = was.has(n) ? was.get(n) - y : 60; if (Math.abs(d) > 1) n.animate([{ transform: `translateY(${Math.max(-1400, Math.min(1400, d))}px)`, opacity: was.has(n) ? 1 : 0 }, { transform: "none", opacity: 1 }], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }); }
 }
-$("#sort").onchange = (e) => { sort = e.target.value; render(true); };
+$("#sort").onchange = (e) => { sort = e.target.value; render(); };
 $("#f").oninput = (e) => { filter = e.target.value.trim().replace(/^.*github\.com\//i, "").replace(/\/+$/, ""); limit = 50; render(); };
 $("#more").onclick = () => { limit += 50; render(); };
 
@@ -103,7 +101,7 @@ function place(d) { // show the visitor's own repo in the ranking, or move it if
   const i = rows.findIndex((r) => r.r === d.repo); if (i >= 0) { const was = rows[i].n; rows.splice(i, 1); rows.forEach((x) => { if (x.n > was) x.n--; }); nodes.delete(d.repo); }
   if (d.usd > 0) { rows.forEach((x) => { if (x.n >= d.rank) x.n++; }); rows.push(toRow(d)); } render();
 }
-q.onfocus = () => q.select(); q.oninput = fitName;
+q.onpointerdown = () => { q.style.fontSize = Math.max(16, parseFloat(getComputedStyle(q).fontSize)) + "px"; }; q.onfocus = () => { fitName(); q.select(); }; q.oninput = q.onblur = fitName;
 q.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (!$("#go").disabled) $("#find").requestSubmit(); } }; // Safari's list of suggestions would keep the key
 $("#find").onsubmit = async (e) => {
   e.preventDefault(); const typed = q.value.trim(), byName = rows.filter((r) => nameOf(r.r).toLowerCase() === typed.toLowerCase()), repo = parse(typed) ?? byName[0]?.r;
@@ -142,7 +140,7 @@ function words() {
   if (me.over) { $("#desk").classList.add("void"); fill({ ...blank, words: "void", ink: "red" }); put("#title", `${j.repo}: ${j.error}`); const big = j.why === "big" && n; steps.lead.textContent = big ? `${num(n)} commits is more than we can read.` : j.error; steps.stay.textContent = big ? j.error : ""; steps.list.hidden = true; steps.stay.hidden = !big; steps.acts.hidden = true; document.title = `${j.repo} | ${D.site}`; return; }
   fill({ ...blank, ...(line ? { words: `${num(j.ahead)} ahead of you` } : u > 0 ? { words: inWords(u), amount: usd(u), ink: "red", memo: "AI tokens so far, estimate" } : { words: n != null ? `${plural(n, "commit")} to read` : j.state === "copying" ? "copying its history" : "looking it up" }) });
   steps.lead.textContent = line ? `You're in line. ${about(j.wait)}.` : u > 0 ? `About ${short(u)} so far${j.eta > 40 ? `. ${about(j.eta)} in all` : ""}` : j.eta != null ? about(j.eta) : "";
-  const at = { waiting: 0, copying: 1, pricing: 2, checking: 3 }[j.state] ?? 3, set = (i, name, count, share) => { const li = steps.list.children[i]; li.className = at === i + 1 ? "now" : at > i + 1 ? "" : "later"; li.children[0].textContent = name; li.children[1].textContent = count; li.children[2].style.width = (at > i + 1 ? 100 : at === i + 1 ? Math.min(1, share || 0) * 100 : 0) + "%"; };
+  const at = { waiting: 0, copying: 1, pricing: 2, checking: 3 }[j.state] ?? 3, set = (i, name, count, share) => { const li = steps.list.children[i]; li.className = at === i + 1 ? "now" : at > i + 1 ? "" : "later"; li.children[0].textContent = name; li.children[1].textContent = count; li.children[2].style.transform = `scaleX(${at > i + 1 ? 1 : at === i + 1 ? Math.min(1, share || 0) : 0})`; };
   set(0, at > 1 ? "History copied" : "Copying its history", n != null ? plural(n, "commit") : "", j.share);
   set(1, at < 3 ? "Pricing what agents signed" : j.signed ? "Signed commits priced" : "No commit signed by an agent", at === 2 ? `${num(j.priced)} of ${num(j.signed)}` : at > 2 && j.signed ? num(j.signed) : "", j.priced / j.signed);
   set(2, "Checking unsigned commits", "", j.share);
@@ -213,7 +211,7 @@ function share(d) {
   const text = el("textarea", { className: "post", rows: 2, ariaLabel: "What to post" }), grow = () => { text.style.height = "auto"; text.style.height = text.scrollHeight + 4 + "px"; /* the border */ }; text.oninput = grow; new ResizeObserver(grow).observe(text); document.fonts.ready.then(grow);
   const t = () => text.value.trim(), both = () => `${t()} ${url()}`, links = [], still = LIVE ? null : el("p", { textContent: "This is a preview, so these buttons do nothing yet. They work on the live site." });
   const go = (label, href, cls = "btn") => { if (!LIVE) return el("span", { className: cls, textContent: label }); const a = el("a", { className: cls, target: "_blank", rel: "noopener", textContent: label }); links.push(() => (a.href = href())); a.onpointerdown = a.onfocus = a.onclick = () => { a.href = href(); }; return a; };
-  const said = (b, w) => { const was = b.dataset.was ??= b.textContent; b.textContent = w; setTimeout(() => (b.textContent = was), 1600); }, copy = (b, what) => navigator.clipboard?.writeText(what).then(() => said(b, "Copied"), () => said(b, "Select it and copy"));
+  const said = (b, w) => { const was = b.dataset.was ??= b.textContent; b.textContent = w; $("#heard").textContent = w; setTimeout(() => (b.textContent = was), 1600); }, copy = (b, what) => navigator.clipboard?.writeText(what).then(() => said(b, "Copied"), () => said(b, "Select it and copy"));
   const button = (label, f, cls = "btn") => { const b = el("button", { type: "button", className: cls, textContent: label }); b.onclick = () => f(b); return b; };
   const again = button("Another headline", () => { front = (front % D.headlines) + 1; draw(); }), save = LIVE ? el("a", { className: "btn", download: file, textContent: "Save image" }) : null;
   function draw() {
@@ -262,23 +260,24 @@ ln.oninput = mod.onchange = attempt;
 function scatter() {
   const c = $("#scatter"), w = c.clientWidth, h = c.clientHeight, r = Math.min(2, devicePixelRatio), g = c.getContext("2d"); if (!w) return;
   c.width = w * r; c.height = h * r; g.scale(r, r);
-  const pad = [8, 8, 34, 58], X = (l) => pad[3] + (Math.log10(l) / 4) * (w - pad[3] - pad[1]), Y = (t) => pad[0] + (1 - (Math.log10(t) - 4.5) / 4.5) * (h - pad[0] - pad[2]);
+  const pad = [8, 8, 34, 58], X = (l) => pad[3] + (Math.log10(l) / 5.1) * (w - pad[3] - pad[1]), Y = (t) => pad[0] + (1 - (Math.log10(t) - 4.4) / 4.6) * (h - pad[0] - pad[2]);
   g.font = '400 15px "Libre Franklin"'; g.fillStyle = css("--soft"); g.strokeStyle = css("--hair"); g.lineWidth = 1; g.beginPath();
   g.textAlign = "right"; g.textBaseline = "middle"; for (const [t, s] of [[1e5, "100K"], [1e6, "1M"], [1e7, "10M"], [1e8, "100M"], [1e9, "1B"]]) { g.moveTo(pad[3], Y(t)); g.lineTo(w - pad[1], Y(t)); g.fillText(s, pad[3] - 8, Y(t) + (t === 1e9 ? 5 : 0)); }
-  g.textBaseline = "top"; g.textAlign = "center"; for (const l of w < 480 ? [1, 10, 100, 10000] : [1, 10, 100, 1000, 10000]) { g.textAlign = l < 1e4 ? "center" : "right"; g.fillText(num(l), l < 1e4 ? X(l) : w, h - 26); } g.stroke();
-  for (const [l, t, k] of K.points) { g.fillStyle = css(k ? "--dot1" : "--dot2"); g.globalAlpha = 0.5; g.beginPath(); g.arc(X(Math.min(l, 1e4)), Y(Math.max(4e4, Math.min(t, 1e9))), 2.4, 0, 7); g.fill(); } g.globalAlpha = 1;
+  g.textBaseline = "top"; g.textAlign = "center"; for (const [l, s] of [[1, "1"], [10, "10"], [100, "100"], [1e3, "1K"], [1e4, "10K"], [1e5, "100K"]]) g.fillText(s, Math.min(X(l), w - g.measureText(s).width / 2), h - 26); g.stroke();
+  for (const [l, t, k] of K.points) { g.fillStyle = css(k ? "--dot1" : "--dot2"); g.globalAlpha = 0.5; g.beginPath(); g.arc(X(l), Y(t), 2.4, 0, 7); g.fill(); } g.globalAlpha = 1;
   for (const [k, i] of [[K.commit, 4], [K.squash, 0]]) { g.strokeStyle = css(i ? "--dot2" : "--dot1"); g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(1), Y(cv(k, 1))); g.lineTo(X(8000), Y(cv(k, 8000))); g.stroke(); }
   g.fillStyle = css("--hot"); g.beginPath(); g.arc(X(L()), Y(cv(K.squash, L())), 7, 0, 7); g.fill();
 }
-$("#cal-cap").append("Recorded agent work, lines changed against tokens used. ", Object.assign(el("span", { className: "dot", textContent: "Single commits" }), { style: "--c:var(--dot2)" }), " ", Object.assign(el("span", { className: "dot", textContent: "Whole pull requests" }), { style: "--c:var(--dot1)" }), ". The lines are the averages we use.");
+$("#cal-cap").append(el("span", { className: "key" }, Object.assign(el("span", { className: "dot", textContent: "Single commits" }), { style: "--c:var(--dot2)" }), Object.assign(el("span", { className: "dot", textContent: "Whole pull requests" }), { style: "--c:var(--dot1)" })), "Recorded agent work, lines changed against tokens used. The lines are the averages we use.");
 new ResizeObserver(scatter).observe($("#scatter")); document.fonts.ready.then(scatter);
 
 
 /* ---------- Light and dark ---------- */
-const theme = $("#theme"), lit = () => { theme.textContent = dark() ? "Light" : "Dark"; theme.setAttribute("aria-label", dark() ? "Switch to light" : "Switch to dark"); scatter(); };
+const theme = $("#theme"), lit = () => { theme.textContent = dark() ? "Light" : "Dark"; theme.setAttribute("aria-label", dark() ? "Switch to light" : "Switch to dark"); document.querySelectorAll("meta[name=theme-color]").forEach((m) => (m.content = css("--cover"))); scatter(); };
 theme.onclick = () => { root.dataset.theme = dark() ? "day" : "night"; try { localStorage.setItem("theme", root.dataset.theme); } catch {} lit(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", lit);
 
+document.addEventListener("touchstart", () => {}, { passive: true }); // without a listener, Safari shows no pressed state
 render(); lit(); attempt();
 document.fonts.load('20px "League Gothic"').then(() => { fill.was = null; fill(); }); document.fonts.ready.then(fitName);
 // A repo's own address, such as /openclaw/openclaw, opens on that repo, and scans it first if it is new.
