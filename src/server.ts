@@ -161,7 +161,11 @@ async function renderHtml() {
     unmarked: LIKELY.meta,
     updated: all.reduce((a, e) => (e.scannedAt > a ? e.scannedAt : a), ""),
   };
-  return (await Bun.file(pub + "index.html").text()).replaceAll("__SITE__", SITE).replace("__DATA__", () => JSON.stringify({ ...data, site: SITE, headlines: HEADLINES }).replace(/</g, "\\u003c"));
+  return (await Bun.file(pub + "index.html").text())
+    .replaceAll("__SITE__", SITE)
+    .replace('href="/style.css"', `href="/style.css?v=${FILES.get("/style.css")?.v ?? ""}"`)
+    .replace('src="/app.js"', `src="/app.js?v=${FILES.get("/app.js")?.v ?? ""}"`)
+    .replace("__DATA__", () => JSON.stringify({ ...data, site: SITE, headlines: HEADLINES }).replace(/</g, "\\u003c"));
 }
 const sentence = (t: string) => t[0].toUpperCase() + t.slice(1), dated = (iso: string) => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long" }), perMonth = (m: number[][]) => m.map((x) => x.reduce((a, b) => a + b, 0));
 const headlineOf = (v: string | null) => (v && +v >= 1 && +v <= HEADLINES ? Math.floor(+v) : undefined); // headlines count from 1 in an address
@@ -170,8 +174,8 @@ const json = (d: unknown, status = 200) => Response.json(d, { status, headers: {
 // Pages are kept zipped. The few visitors that can't read that, mostly small preview bots, get them plain.
 const html200 = (req: Request, b: Uint8Array, h: Record<string, string>) => { if (/\bgzip\b|\*/.test(req.headers.get("accept-encoding") ?? "")) return new Response(b as any, { headers: h }); const { "Content-Encoding": _, ...plain } = h; return new Response(gunzipSync(b as any) as any, { headers: plain }); };
 // The page's own files, kept in memory: a busy or cold disk must not hold up a visitor.
-const FILES = new Map<string, { body: Uint8Array; type: string }>();
-for (const n of new Bun.Glob("**/*.{js,css,svg,woff2}").scanSync(pub)) { const f = Bun.file(pub + n); FILES.set("/" + n, { body: await f.bytes(), type: f.type }); }
+const FILES = new Map<string, { body: Uint8Array; type: string; v: string }>();
+for (const n of new Bun.Glob("**/*.{js,css,svg,woff2}").scanSync(pub)) { const f = Bun.file(pub + n), body = await f.bytes(); FILES.set("/" + n, { body, type: f.type, v: Bun.hash(body).toString(36).slice(0, 8) }); }
 // If the site ever stands still, the log says for how long, what was going on, and whether it was computing, waiting for the disk, or not being run at all.
 let tick = performance.now(), used = process.resourceUsage();
 setInterval(() => {
