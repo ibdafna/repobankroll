@@ -6,7 +6,7 @@ primary_region = "iad"
 
 [env]
   PORT = "8080"
-  TRUST_PROXY = "fly"
+  TRUST_PROXY = "cloudflare"
   PUBLIC_URL = "https://repobankroll.com" # the address in every link and image
   DATA_DIR = "/data/repobankroll"
   WORK_DIR = "/data/work"

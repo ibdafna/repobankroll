@@ -14,9 +14,11 @@ test("names the model from real trailer formats", () => {
     ["Co-authored-by: aider (openai/gemini-3-pro-high) <aider@aider.chat>", "gemini-3-pro", "Aider"],
   ] as const) expect(d(msg)?.marks).toEqual([{ tool, model }]);
 });
-test("a tool-only mark yields to one that names the model", () => {
+test("a tool-only mark yields to one that names the model for the same tool, not another tool", () => {
   const r = d("Claude-Session: https://claude.ai/code/x\nCo-authored-by: Claude <noreply@anthropic.com>\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>");
   expect(r?.marks).toEqual([{ tool: "Claude Code", model: "claude-opus-5.5" }]);
+  const both = d("Co-Authored-By: Codex <noreply@openai.com>\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>");
+  expect(both?.marks).toEqual([{ tool: "Codex", model: null }, { tool: "Claude Code", model: "claude-opus-5.5" }]);
   expect(d("Generated with [Claude Code](https://claude.com/claude-code)")?.evidence).toBe("tool");
 });
 test("people, reviewers and chore bots are not agents", () => {

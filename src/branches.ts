@@ -17,8 +17,8 @@ export async function branchesOf(repo: string, prs: number[]): Promise<Record<nu
       check(); // out of time: ask no more
       const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${part.map((n) => `p${n}:pullRequest(number:${n}){headRefName merged}`).join(" ")}}}`;
       const r = await fetch("https://api.github.com/graphql", { method: "POST", headers: { "User-Agent": "repobankroll", "Content-Type": "application/json", Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }, body: JSON.stringify({ query, variables: { owner, name } }), signal: AbortSignal.any([until, AbortSignal.timeout(15_000)]) }).catch((e) => { failed = String(e); return null; });
-      const d: any = await r?.json().catch(() => null), got = d?.data?.repository; // a number that is an issue comes back as null, beside an error we can ignore
-      if (!got) { failed ||= `${r?.status} ${d?.message ?? d?.errors?.[0]?.message ?? ""}`; return; }
+      const d: any = await r?.json().catch(() => null), got = d?.data?.repository, bad = d?.errors?.find((e: any) => e?.type !== "NOT_FOUND"); // a number that is an issue comes back as null beside NOT_FOUND; any other error is a partial failure
+      if (!got || bad) { failed ||= `${r?.status} ${bad?.message ?? d?.message ?? d?.errors?.[0]?.message ?? ""}`; return; }
       for (const n of part) { const p = got["p" + n], tool = p?.merged && toolOfBranchName(p.headRefName); if (tool) out[n] = tool; }
     }
   }));

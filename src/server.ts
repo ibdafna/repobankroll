@@ -156,7 +156,7 @@ async function renderHtml() {
   const all = getRanked(), sum = (f: (e: (typeof all)[0]) => number) => all.reduce((a, e) => a + f(e), 0);
   const data = {
     families: FAMILIES, rows: all.filter((e) => e.usd > 0).map(row),
-    totals: { repos: all.length, top: TOP_COUNT, commits: sum((e) => e.commits), signed: sum((e) => e.signed), usd: sum((e) => e.usd), tokens: sum((e) => e.tokens), effort: sum((e) => e.effort), fam: FAMILIES.map((_, f) => sum((e) => e.fam[f])), named: sum((e) => e.named * e.signed), quiet: all.filter((e) => e.usd <= 0).length, marked: sum((e) => e.marked), likely: sum((e) => e.likely?.commits ?? 0) },
+    totals: { repos: all.length, top: TOP_COUNT, commits: sum((e) => e.commits), signed: sum((e) => e.signed), usd: sum((e) => e.usd), tokens: sum((e) => e.tokens), effort: sum((e) => e.effort), fam: FAMILIES.map((_, f) => sum((e) => e.fam[f])), months: all.reduce((a: number[], e) => { perMonth(e.months).forEach((v, i) => (a[i] = (a[i] ?? 0) + Math.round(v))); return a; }, []), named: sum((e) => e.named * e.signed), quiet: all.filter((e) => e.usd <= 0).length, marked: sum((e) => e.marked), likely: sum((e) => e.likely?.commits ?? 0) },
     model: { commit: model.commit, squash: model.squash, merge: model.merge, points: (model as any).points, records: (model as any).records, sources: (model as any).sources, mix: model.mix, size: model.size, catch: (model as any).catch },
     unmarked: LIKELY.meta,
     updated: all.reduce((a, e) => (e.scannedAt > a ? e.scannedAt : a), ""),

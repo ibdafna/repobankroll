@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { $ } from "bun";
 import { readHistory, reachBack } from "../src/git";
-import { estimate, runningUsd, FAMILIES, familyOf, tokensOf, tokensPerCommit } from "../src/estimate";
+import { estimate, runningUsd, FAMILIES, familyOf, tokensOf, tokensPerCommit, dollarsPerToken } from "../src/estimate";
 
 // A small repo with every shape the scanner has to tell apart, cloned the way the scanner clones GitHub.
 async function fixture() {
@@ -114,4 +114,8 @@ test("months run up to the scan, past 2026 too", () => {
   const c = { sha: "a", date: "2027-02-03", subject: "x", pr: null, squash: false, det: { marks: [{ tool: "Claude Code", model: null }], evidence: "tool", effort: null }, lines: 50, files: 1 } as any;
   const d = estimate({ repo: "a/b", scannedAt: "2027-02-10T00:00:00Z", total: 1, bots: 0, stated: 0, commits: [c] });
   expect(d.months.length).toBe(26); expect(d.usd).toBeGreaterThan(0); expect(d.months[25].reduce((a, b) => a + b)).toBeCloseTo(d.usd, 6);
+});
+test("bare gpt-5 monthly fallback only applies to Codex", () => {
+  expect(dollarsPerToken("Cursor", "gpt-5", "2026-06")).toBeCloseTo(dollarsPerToken("Cursor", "gpt-5", "2025-10"), 12);
+  expect(dollarsPerToken("Codex", "gpt-5", "2026-06")).not.toBeCloseTo(dollarsPerToken("Codex", "gpt-5", "2025-10"), 12);
 });

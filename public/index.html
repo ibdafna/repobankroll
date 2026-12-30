@@ -50,13 +50,12 @@
     <div class="bar">
       <h2 id="rank-h">Ranking</h2>
       <label class="filter" for="f">Filter<input id="f" type="search" autocomplete="off" spellcheck="false"></label>
-      <fieldset id="sort" aria-label="Order by">
-        <label><input type="radio" name="sort" value="cost" checked><span>Cost</span></label>
-        <label><input type="radio" name="sort" value="stars"><span>Stars</span></label>
-        <label><input type="radio" name="sort" value="share"><span>Agent share</span></label>
+      <fieldset id="sort" aria-label="Ranking basis">
+        <label><input type="radio" name="sort" value="total" checked><span>Total estimate</span></label>
+        <label><input type="radio" name="sort" value="marked"><span>Marked only</span></label>
       </fieldset>
     </div>
-    <div class="cols" aria-hidden="true"><span>No.</span><span>Repo</span><span>Estimated cost</span><span>Agent commits</span><span>Rank by stars</span></div>
+    <div class="cols" aria-hidden="true"><span>No.</span><span>Repo</span><span id="cost-col">Estimated token cost</span><span>Agent commits</span><span>Rank by stars</span></div>
     <ol id="rows"></ol>
     <p id="none" hidden>No repo here matches. Paste it on the check to see its bill.</p>
     <button type="button" class="btn" id="more">Show 50 more</button>

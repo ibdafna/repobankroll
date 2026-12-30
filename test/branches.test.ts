@@ -14,6 +14,8 @@ test("branch names come for just the pull requests asked about, or not at all", 
     expect(asked).toEqual([5]); expect(await branchesOf("a/b", [1, 7])).toEqual({ 1: "Codex", 7: "Codex" });
     asked.length = 0; await branchesOf("a/b", Array.from({ length: 250 }, (_, i) => i + 1)); expect(asked.sort()).toEqual([100, 100, 50]);
     answer = () => "refuse"; expect(await branchesOf("a/b", [1])).toBeNull();
+    globalThis.fetch = (async () => Response.json({ data: { repository: { p1: null } }, errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] })) as any;
+    expect(await branchesOf("a/b", [1])).toBeNull();
     delete process.env.GITHUB_TOKEN; expect(await branchesOf("a/b", [1])).toBeNull();
   } finally { globalThis.fetch = real; if (key === undefined) delete process.env.GITHUB_TOKEN; else process.env.GITHUB_TOKEN = key; }
 });

@@ -102,7 +102,7 @@ export function detect(author: string, message: string): Detection | null {
   if (!marks.size) return null;
   // Drop a tool-only mark when the same tool also names its model.
   const all = [...marks.values()];
-  const kept = all.filter((m) => m.model || !all.some((o) => o.model && (o.tool === m.tool || all.length > 1)));
+  const kept = all.filter((m) => m.model || !all.some((o) => o.model && o.tool === m.tool));
   return { marks: kept, evidence: kept.some((m) => m.model) ? "model" : "tool", effort };
 }
 

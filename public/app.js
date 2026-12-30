@@ -1,6 +1,6 @@
 import { codes, digits, esc, inWords, long, measureWith, num, payee, press, pressed, rosette, short, sig, signature } from "/check.js";
 
-const D = JSON.parse(document.getElementById("data").textContent), rows = D.rows, M = Math.max(1, ...rows.map((r) => r.m.length)); // M: months since January 2025
+const D = JSON.parse(document.getElementById("data").textContent), rows = D.rows;
 const $ = (s) => document.querySelector(s), root = document.documentElement, css = (v) => getComputedStyle(root).getPropertyValue(v).trim();
 const dark = () => (root.dataset.theme ? root.dataset.theme === "night" : matchMedia("(prefers-color-scheme: dark)").matches), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const LIVE = typeof DETAILS === "undefined", ORIGIN = LIVE ? location.origin : "https://repobankroll.com"; // false in a snapshot, which has every repo's detail inside it and no server
@@ -14,7 +14,7 @@ const load = async (repo) => (LIVE ? await fetch("/api/repo/" + repo).then((x) =
 
 /* ---------- The check: one repo's, or everyone's ---------- */
 const ALL = { all: true, repo: `GitHub's ${num(D.totals.top)} top repos`, usd: D.totals.usd, fam: D.totals.fam, commits: D.totals.commits, signed: D.totals.signed, tokens: D.totals.tokens, marked: D.totals.marked, scannedAt: D.updated,
-  months: Array.from({ length: M }, (_, i) => rows.reduce((a, r) => a + (r.m[i] ?? []).reduce((x, y) => x + y, 0), 0)), likely: { usd: D.totals.fam[D.families.findIndex((f) => f.maker === "No mark")], commits: D.totals.likely } };
+  months: D.totals.months, likely: { usd: D.totals.fam[D.families.findIndex((f) => f.maker === "No mark")], commits: D.totals.likely } };
 const sums = (m) => m.map((x) => (Array.isArray(x) ? x.reduce((a, b) => a + b, 0) : x)), ranked = (d) => d.usd > 0 && d.rank && d.rank <= Math.max(D.totals.repos, d.added ? 0 : d.rank);
 const NEVER = "No commit since January 2025 looks like an AI agent's work.";
 let shown = ALL, going = null, face = null; // going: the scan the visitor is watching, if any. face: what the check says now
@@ -39,8 +39,8 @@ const makers = () => { const by = new Map(); D.families.forEach((f, i) => by.set
 const pairs = (l) => l.filter(Boolean).map(([a, b]) => el("div", {}, el("dt", { textContent: a }), el("dd", { textContent: b })));
 function voucher(d) {
   const months = sums(d.months), named = (d.all ? makers() : d.models.filter((m) => m.name !== LIKELY)), top = named.slice(0, 6), rest = named.slice(6).reduce((a, m) => a + m.usd, 0) + Math.max(0, (d.marked ?? 0) - named.reduce((a, m) => a + m.usd, 0));
-  $("#paid").replaceChildren(...pairs([d.likely?.usd > 0 && ["Unmarked commits", usd(d.likely.usd)], ...top.map((m) => [d.all ? m.name : pretty(m.name), usd(m.usd)]), rest > .005 * d.usd && ["Other models", usd(rest)], d.usd <= 0 && ["AI agents", "$0"]]));
-  $("#facts").replaceChildren(...pairs([d.low != null && d.usd > 0 && ["Likely range", `${usd(d.low)} to ${usd(d.high)}`], ["Commits read", num(d.commits)], ["By agents", num(d.signed + (d.likely?.commits ?? 0))], d.usd > 0 && ["Tokens", tok(d.tokens)], d.usd > 0 && ["Biggest month", monthOf(months.indexOf(Math.max(...months)))],
+  $("#paid").replaceChildren(...pairs([d.likely?.usd > 0 && ["Inferred (no mark)", usd(d.likely.usd)], ...top.map((m) => [d.all ? m.name : pretty(m.name), usd(m.usd)]), rest > .005 * d.usd && ["Other models", usd(rest)], d.usd <= 0 && ["AI agents", "$0"]]));
+  $("#facts").replaceChildren(...pairs([d.usd > 0 && d.likely?.usd > 0 && ["Marked commits", usd(d.marked)], d.usd > 0 && d.likely?.usd > 0 && ["Inferred (no mark)", usd(d.likely.usd)], d.low != null && d.usd > 0 && ["Likely range", `${usd(d.low)} to ${usd(d.high)}`], ["Commits read", num(d.commits)], ["By agents", num(d.signed + (d.likely?.commits ?? 0))], d.usd > 0 && ["Tokens", tok(d.tokens)], d.usd > 0 && ["Biggest month", monthOf(months.indexOf(Math.max(...months)))],
     ranked(d) && !d.all && [d.added ? "Would rank" : "Rank", `${num(d.rank)} of ${num(D.totals.repos)}`]]));
   $("#post").classList.toggle("main", !d.all); $("#all").hidden = !!d.all;
 }
@@ -76,27 +76,32 @@ async function open(repo, me = ++turn) {
 $("#all").onclick = () => { turn++; say(""); show(ALL); q.focus({ preventScroll: true }); };
 
 /* ---------- The ranking ---------- */
-const list = $("#rows"), nodes = new Map(); let sort = "cost", limit = 50, filter = "";
-const order = { cost: (a, b) => a.n - b.n, stars: (a, b) => b.st - a.st, share: (a, b) => b.a / b.c - a.a / a.c }, share_ = (r) => pct(Math.min(1, r.a / r.c));
+const list = $("#rows"), nodes = new Map(); let sort = "total", limit = 50, filter = "";
+const order = { total: (a, b) => a.n - b.n, marked: (a, b) => b.mk - a.mk || a.n - b.n };
+const shareOf = (r) => pct(Math.min(1, (sort === "marked" ? r.sa : r.a) / Math.max(1, r.c)));
+const costOf = (r) => (sort === "marked" ? r.mk : r.u);
 function node(r) {
   let n = nodes.get(r.r); if (n) return n; const [own, name] = r.r.split("/");
-  const b = el("button", { type: "button", className: "row" }, el("span", { className: "rank" }), el("span", { className: "repo" }, own + "/", el("wbr"), el("b", { textContent: name })), el("span", { className: "cost", textContent: usd(r.u) }), el("span", { className: "share", textContent: share_(r) }), el("span", { className: "srank", textContent: r.s ? num(r.s) : "Yours" }));
+  const b = el("button", { type: "button", className: "row" }, el("span", { className: "rank" }), el("span", { className: "repo" }, own + "/", el("wbr"), el("b", { textContent: name })), el("span", { className: "cost" }), el("span", { className: "share" }), el("span", { className: "srank", textContent: r.s ? num(r.s) : "Yours" }));
   b.onclick = () => open(r.r); n = el("li", {}, b); nodes.set(r.r, n); return n;
 }
 function render() {
-  list.dataset.sort = sort; const q = filter.toLowerCase(), vis = rows.filter((r) => !q || r.r.toLowerCase().includes(q)).sort(order[sort]);
+  list.dataset.sort = sort; $("#cost-col").textContent = sort === "marked" ? "Marked token cost" : "Estimated token cost";
+  const q = filter.toLowerCase(), all = (sort === "marked" ? rows.filter((r) => r.mk > 0) : rows).slice().sort(order[sort]);
+  const rankMap = sort === "marked" ? new Map(all.map((r, i) => [r.r, i + 1])) : null;
+  const vis = q ? all.filter((r) => r.r.toLowerCase().includes(q)) : all;
   const top = vis.slice(0, limit); list.replaceChildren(...top.map(node));
-  top.forEach((r, i) => { const b = node(r).firstChild, at = q ? (sort === "stars" ? r.s ?? "" : r.n) : i + 1; b.querySelector(".rank").textContent = at; b.ariaLabel = `${at}. ${r.r}, estimated ${usd(r.u)}, ${share_(r)} of commits by agents${r.s ? `, number ${num(r.s)} by stars` : ""}`; }); // the column names are only on screen
+  top.forEach((r, i) => { const b = node(r).firstChild, at = q ? (rankMap ? rankMap.get(r.r) : r.n) : i + 1, c = usd(costOf(r)), sh = shareOf(r); b.querySelector(".rank").textContent = at; b.querySelector(".cost").textContent = c; b.querySelector(".share").textContent = sh; b.ariaLabel = `${at}. ${r.r}, ${sort === "marked" ? "marked" : "estimated"} ${c}, ${sh} of commits by agents${r.s ? `, number ${num(r.s)} by stars` : ""}`; }); // the column names are only on screen
   $("#more").hidden = vis.length <= limit; $("#none").hidden = vis.length > 0;
 }
-$("#sort").onchange = (e) => { sort = e.target.value; render(); };
+$("#sort").onchange = (e) => { sort = e.target.value; limit = 50; render(); };
 $("#f").oninput = (e) => { filter = e.target.value.trim().replace(/^.*github\.com\//i, "").replace(/\/+$/, ""); limit = 50; render(); };
 $("#more").onclick = () => { limit += 50; render(); };
 
 /* ---------- Find or scan ---------- */
 $("#repos").append(...rows.map((r) => el("option", { value: r.r })));
 const parse = (s) => s.trim().match(/^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([A-Za-z0-9][\w.-]*)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/)?.slice(1, 3).join("/");
-const toRow = (d) => ({ r: d.repo, n: d.rank, s: d.starRank, st: d.stars, u: d.usd, t: d.tokens / 1e6, c: d.commits, a: d.signed + (d.likely?.commits ?? 0), f: d.fam, m: d.months, l: d.lang, d });
+const toRow = (d) => ({ r: d.repo, n: d.rank, s: d.starRank, st: d.stars, u: d.usd, mk: d.marked, t: d.tokens / 1e6, c: d.commits, a: d.signed + (d.likely?.commits ?? 0), sa: d.signed, l: d.lang, d });
 function place(d) { // show the visitor's own repo in the ranking, or move it if it was there. Only this page does: others never see it there
   const i = rows.findIndex((r) => r.r === d.repo); if (i >= 0) { const was = rows[i].n; rows.splice(i, 1); rows.forEach((x) => { if (x.n > was) x.n--; }); nodes.delete(d.repo); }
   if (d.usd > 0) { rows.forEach((x) => { if (x.n >= d.rank) x.n++; }); rows.push(toRow(d)); } render();
