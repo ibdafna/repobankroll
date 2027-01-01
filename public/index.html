@@ -12,12 +12,21 @@
 <link rel="preload" href="/fonts/league.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script>try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+<style id="fallback">
+  #theme, #find, #voucher, #bill, .filter, #sort, .cols, #more, .cal, #limits-h { display: none; }
+  #title { position: static; width: auto; height: auto; clip-path: none; color: var(--over); font-size: 1.75rem; overflow-wrap: anywhere; }
+  #ranking { padding-top: 2rem; }
+  #basis { margin-top: .75rem; }
+  #rows { list-style: decimal; padding-left: 3em; margin-top: 1em; }
+  #rows li { padding: .4em 0; overflow-wrap: anywhere; }
+  #rows:has(li:only-child) { list-style: none; padding-left: 0; }
+</style>
 </head>
 <body>
 <a class="skip" href="#ranking">Skip to the ranking</a>
 <div id="desk">
   <header class="top"><a class="home" href="/">__SITE__</a><nav><a href="#ranking">Ranking</a><a href="#method">How we estimate it</a><a href="https://github.com/ibdafna/repobankroll" target="_blank" rel="noopener">GitHub</a><button type="button" id="theme"></button></nav></header>
-  <h1 class="heard" id="title" aria-live="polite"></h1>
+  <h1 class="heard" id="title" aria-live="polite"><!--HEADING--></h1>
   <form id="find" class="paper check" role="search">
     <svg class="lace" viewBox="0 0 1184 540" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path id="lace" fill="none" stroke="var(--lace)" stroke-width="1.1"/></svg>
     <div class="r1">
@@ -56,13 +65,15 @@
       </fieldset>
     </div>
     <div class="cols" aria-hidden="true"><span>No.</span><span>Repo</span><span id="cost-col">Estimated token cost</span><span>Agent commits</span><span>Rank by stars</span></div>
-    <ol id="rows"></ol>
+    <p id="basis">Estimated AI token costs since January 2025 at public list prices. Actual spending may differ.</p>
+    <ol id="rows"><!--ROWS--></ol>
     <p id="none" hidden>No repo here matches. Paste it on the check to see its bill.</p>
     <button type="button" class="btn" id="more">Show 50 more</button>
   </section>
 
   <section id="method" aria-labelledby="method-h">
     <h2 id="method-h">How we estimate it</h2>
+    <p class="lede" id="estimate"><!--SUMMARY--></p>
     <p class="lede" id="lede"></p>
     <dl class="terms" id="steps"></dl>
     <div class="cal">
@@ -86,6 +97,7 @@
   </section>
 </main>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="red" width="4" height="4.4" patternUnits="userSpaceOnUse"><rect width="4" height="3.1" fill="var(--press)"/></pattern><pattern id="blue" width="4" height="4.4" patternUnits="userSpaceOnUse"><rect width="4" height="3.1" fill="var(--pen)"/></pattern></defs></svg>
+<!--DETAIL-->
 <script id="data" type="application/json">__DATA__</script>
 <script src="/app.js" type="module"></script>
 </body>

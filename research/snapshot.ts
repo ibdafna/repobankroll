@@ -15,17 +15,17 @@ const images: Record<string, string> = {}; for (const [i, [k]] of want.entries()
 await $`rm -rf ${tmp}`;
 const unlink = (s: string) => s.replace(/el\("a", \{ href: gh, target: "_blank", rel: "noopener", textContent: "Open on GitHub" \}\)/, `el("span", { textContent: gh })`).replace(/el\("a", \{ href: p\.pr \? .*?, target: "_blank", rel: "noopener", textContent:/, `el("span", { textContent:`);
 const app = await Bun.file(pub + "app.js").text(), replays = await Bun.file(new URL("replays.json", import.meta.url)).text();
-const js = unlink(swap(app, [[`import { codes, digits, esc, inWords, long, measureWith, num, payee, press, pressed, rosette, short, sig, signature } from "/check.js";\n`, ""],
+const js = unlink(swap(app, [[`import { checkDate, estimateText, codes, digits, esc, inWords, long, measureWith, num, payee, press, pressed, rosette, short, sig, signature } from "/check.js";\n`, ""],
   [/const scanOf = .*\n/.exec(app)![0], `const scanOf = async (repo, start) => { const log = REPLAYS[repo.toLowerCase()]; if (start) { REPLAYS.from = Date.now(); await nap(log[0][0] * 1000); } const t = (Date.now() - REPLAYS.from) / 1000; return log.findLast(([s]) => s <= t)?.[1] ?? log[0][1]; };\n`],
   [/const peek = .*\n/.exec(app)![0], `const peek = scanOf;\n`],
-  [`  if (get(repo)) return open(repo);\n`, `  if (REPLAYS[repo.toLowerCase()]) return watch(repo);\n  if (get(repo)) return open(repo);\n`],
+  [`if (get(repo)) return open(repo, me);`, `if (REPLAYS[repo.toLowerCase()]) return watch(repo, me); if (get(repo)) return open(repo, me);`],
   [`This preview holds the top repos only. The live site scans any public repo.`, `This preview has the top repos and a few recorded scans, such as steipete/CodexBar. The live site scans any public repo.`]]));
 if (/github\.com\/.*href/.test(js) || /^import /m.test(js)) throw new Error("the snapshot can't link out or import");
 const css = (await Bun.file(pub + "style.css").text()).replace(/@font-face \{.*\}\n/g, ""); if (/\d(s|d|l)?vh\b/.test(css)) throw new Error("the snapshot can't be sized to the window's height");
 const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--"), check = (await Bun.file(pub + "check.js").text()).replace(/^export \{.*\n/gm, "").replace(/^export /gm, "");
 // A framed page may not be allowed to submit forms, so the box is run by hand.
 const ENTER = `const go = (e) => { e.preventDefault(); $("#find").dispatchEvent(new Event("submit", { cancelable: true })); }; $("#go").onclick = go; $("#q").addEventListener("keydown", (e) => { if (e.key === "Enter") go(e); });`;
-const html = swap(page.replace(/<link rel="(preload|icon|canonical)"[^>]*>\n?/g, "").replace(/<meta (?:property="og:|name="(?:twitter:|description))[^>]*>\n?/g, "").replace(/<script>try\{.*<\/script>\n/, ""), [
+const html = swap(page.replace(/(\/app\.js|\/style\.css)\?v=\w+/g, "$1").replace(/<link rel="(preload|icon|canonical)"[^>]*>\n?/g, "").replace(/<meta (?:property="og:|name="(?:twitter:|description))[^>]*>\n?/g, "").replace(/<script>try\{.*<\/script>\n/, ""), [
   [`<link rel="stylesheet" href="/style.css">`, `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@700&amp;family=Grenze+Gotisch:wght@700&amp;family=League+Gothic&amp;family=Libre+Franklin:wght@400..700&amp;display=swap">\n<style>${css}</style>`],
   [`placeholder="owner/repo or a link"`, `placeholder="Try steipete/CodexBar"`],
   [`<a class="home" href="/">Repo Bankroll</a>`, `<span class="home">Repo Bankroll</span>`],

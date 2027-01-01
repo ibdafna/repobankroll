@@ -4,6 +4,11 @@ export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(
 export const sig = (x, n = 3) => (x ? +x.toPrecision(n) : 0);
 export const long = (x) => (x >= 100 ? "$" + num(sig(x)) : x > 0 ? "$" + x.toFixed(2) : "$0");
 export const short = (x) => (sig(x) >= 1e6 ? "$" + sig(sig(x) / 1e6) + "M" : long(x)), tight = (x) => (sig(x) >= 1e4 && sig(x) < 1e6 ? "$" + sig(sig(x) / 1e3) + "K" : short(x)); // in a sentence; where every letter counts
+export const checkDate = (iso) => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long" });
+export function estimateText(d) {
+  const basis = d.likely ? (d.signed ? "marked commits and estimated unmarked work" : "estimated unmarked work") : "marked commits only";
+  return ` ranks #${num(d.rank)} with an estimated ${num(sig(d.tokens))} AI tokens (${long(d.usd)} at list prices) from January 2025 through ${checkDate(d.scannedAt)}. This includes ${basis}. We estimate tokens from the size of each change and the codebase. This estimate does not measure actual spending.`;
+}
 let ems = () => 0; // how wide text is in the press type, in ems: by the page's canvas or the server's font file
 export const measureWith = (f) => { ems = f; };
 

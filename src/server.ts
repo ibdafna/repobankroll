@@ -7,6 +7,7 @@ import { findLikely, classifier } from "./unmarked";
 import { TooBig, LIMITS, type Spent } from "./limits";
 import { logLine } from "./log";
 import { SINCE, run } from "./git";
+import { indexable, reading, sitemap } from "./search";
 import { elsewhere } from "./home";
 import { gzipSync, gunzipSync } from "bun";
 
@@ -133,7 +134,7 @@ const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").rep
 // What a social site shows when someone posts a link: title, line and picture, for the home page or one repo.
 // `front` is the headline to show when someone posts the front page instead of the check. It has its own address, so sites keep the two apart.
 function meta(origin: string, repo?: string, front?: number) {
-  const all = getRanked(), e = repo ? getEntry(repo) : undefined, url = origin + (e ? "/" + e.repo : repo ? "/" + repo : "/") + (e && front ? `?front=${front}` : "");
+  const all = getRanked(), e = repo ? getEntry(repo) : undefined, canonical = origin + (repo ? "/" + (e?.repo ?? repo) : "/"), url = canonical + (e && front ? `?front=${front}` : "");
   const title = e ? (e.usd > 0 ? `${e.repo}: an estimated ${short(e.usd)} in AI tokens` : `${e.repo}: $0 in AI tokens`) : repo ? `What did ${repo} cost in AI tokens?` : `${SITE}: what your favorite repos cost in AI tokens`;
   const line = e
     ? e.usd > 0 && front ? `AI agents have run up an estimated ${long(e.usd)} on ${e.repo} since January 2025. What would your repo's headline say?` : e.usd > 0 ? `${sentence(inWords(e.usd))}, to ${payee(FAMILIES, e.fam)}, for its AI tokens since January 2025. ${!e.added ? `Number ${num(e.rank)} of ${num(all.length)} repos. ` : e.rank <= all.length ? `That would be number ${num(e.rank)} among GitHub's top ${num(all.length)}. ` : ""}What did yours cost?` : `We found no sign of an AI agent since January 2025. What did yours cost?`
@@ -141,8 +142,19 @@ function meta(origin: string, repo?: string, front?: number) {
   const img = origin + (e ? (front ? `/front/${e.repo}.png?h=${front}&v=${Math.round(e.usd)}` : `/card/${e.repo}.png?v=${Math.round(e.usd)}`) : repo ? "/blank.png" : "/card.png?v=" + Math.round(all.reduce((x, y) => x + y.usd, 0)));
   const alt = e ? (front ? `A newspaper front page about ${e.repo}'s AI bill` : `A check from ${e.repo} for ${long(e.usd)}, an estimate of what its AI tokens cost`) : repo ? "A blank check that asks what this repo cost" : `A check for ${long(all.reduce((x, y) => x + y.usd, 0))}, an estimate of what the AI tokens behind GitHub's ${num(all.length)} top repos cost`;
   const tags: [string, string][] = [["og:type", "website"], ["og:site_name", SITE], ["og:url", url], ["og:title", title], ["og:description", line], ["og:image", img], ["og:image:type", "image/png"], ["og:image:width", "1200"], ["og:image:height", "630"], ["og:image:alt", alt]];
-  const names: [string, string][] = [["description", line], ["twitter:card", "summary_large_image"], ["twitter:title", title], ["twitter:description", line], ["twitter:image", img], ["twitter:image:alt", alt]];
-  return [...tags.map(([k, v]) => `<meta property="${k}" content="${attr(v)}">`), ...names.map(([k, v]) => `<meta name="${k}" content="${attr(v)}">`), ...(e && front ? [] : [`<link rel="canonical" href="${attr(url)}">`])].join("\n");
+  const page = reading(all, repo, e), publish = !repo || (e && indexable(e));
+  const schema = { "@context": "https://schema.org", "@type": repo ? "WebPage" : "CollectionPage",
+    url: canonical, name: page.heading, description: page.summary,
+    ...(e && { about: { "@type": "SoftwareSourceCode", name: e.repo, codeRepository: "https://github.com/" + e.repo } }) };
+  const names: [string, string][] = [["description", publish ? page.summary : line], ["twitter:card", "summary_large_image"], ["twitter:title", title], ["twitter:description", line], ["twitter:image", img], ["twitter:image:alt", alt]];
+  const head = [...tags.map(([k, v]) => `<meta property="${k}" content="${attr(v)}">`), ...names.map(([k, v]) => `<meta name="${k}" content="${attr(v)}">`),
+    `<link rel="canonical" href="${attr(canonical)}">`,
+    publish ? `<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, "\\u003c")}</script>` : '<meta name="robots" content="noindex">',
+  ].join("\n");
+  // A ranked deep link opens even when a crawler or browser cannot fetch /api/.
+  const detail = publish && e ? `<script id="entry" type="application/json">${JSON.stringify(e).replace(/</g, "\\u003c")}</script>` : "";
+  const summary = publish && e ? `<a href="/${attr(e.repo)}">${attr(e.repo)}</a>${attr(page.summary.slice(e.repo.length))}` : attr(page.summary);
+  return { ...page, head, detail, summary, title: attr(title) };
 }
 // Behind Fly the request arrives as plain http, so the address people see comes from the proxy's header, or PUBLIC_URL.
 const originOf = (req: Request, url: URL) => process.env.PUBLIC_URL?.replace(/\/$/, "") ?? `${req.headers.get("x-forwarded-proto") ?? url.protocol.slice(0, -1)}://${req.headers.get("host") ?? url.host}`;
@@ -150,7 +162,10 @@ async function shell(ip: string, origin: string, repo?: string, front?: number) 
   const key = `${origin}|${repo?.toLowerCase() ?? ""}|${front ?? ""}`, body = await (html ??= renderHtml()); // awaited first, so many asking for one new page at once build it once
   const has = shells.get(key) ?? strangers.get(key); if (has) return has; if (!mayBuild(ip)) return null;
   const known = !repo || getEntry(repo), m = meta(origin, repo, front);
-  return remember(known ? shells : strangers, key, gzipSync(body.replace(/<title>[^<]*/, () => "<title>" + m.match(/og:title" content="([^"]*)/)![1]).replace("<!--META-->", () => m)), known ? 600 : 60);
+  const page = body.replace(/<title>[^<]*/, () => "<title>" + m.title)
+    .replace("<!--META-->", () => m.head).replace("<!--HEADING-->", () => attr(m.heading))
+    .replace("<!--DETAIL-->", () => m.detail).replace("<!--SUMMARY-->", () => m.summary).replace("<!--ROWS-->", () => m.rows);
+  return remember(known ? shells : strangers, key, gzipSync(page), known ? 600 : 60);
 }
 async function renderHtml() {
   const all = getRanked(), sum = (f: (e: (typeof all)[0]) => number) => all.reduce((a, e) => a + f(e), 0);
@@ -219,7 +234,8 @@ const server = Bun.serve({
       return img ? new Response(img as any, { headers: PNG }) : busy(503);
     }
     const f = FILES.get(path); if (f) { return new Response(f.body as any, { headers: { "Content-Type": f.type, "Cache-Control": path.startsWith("/fonts") ? "public, max-age=31536000, immutable" : "no-cache" } }); }
-    if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /api/\n"); // search engines run a page's code, and must not start scans
+    if (path === "/sitemap.xml") return new Response(sitemap(originOf(req, url), getRanked()), { headers: { "Content-Type": "application/xml; charset=utf-8" } });
+    if (path === "/robots.txt") return new Response(`User-agent: *\nDisallow: /api/\nSitemap: ${originOf(req, url)}/sitemap.xml\n`); // search engines run a page's code, and must not start scans
     const m = path.match(/^\/api\/(repo|scan)\/([A-Za-z0-9][\w.-]{0,99})\/([\w.-]{1,100})$/);
     if (m && m[3] !== "." && m[3] !== "..") {
       const repo = `${m[2]}/${m[3]}`, key = repo.toLowerCase();

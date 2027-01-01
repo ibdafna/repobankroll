@@ -1,4 +1,4 @@
-import { codes, digits, esc, inWords, long, measureWith, num, payee, press, pressed, rosette, short, sig, signature } from "/check.js";
+import { checkDate, estimateText, codes, digits, esc, inWords, long, measureWith, num, payee, press, pressed, rosette, short, sig, signature } from "/check.js";
 
 const D = JSON.parse(document.getElementById("data").textContent), rows = D.rows;
 const $ = (s) => document.querySelector(s), root = document.documentElement, css = (v) => getComputedStyle(root).getPropertyValue(v).trim();
@@ -18,7 +18,7 @@ const ALL = { all: true, repo: `GitHub's ${num(D.totals.top)} top repos`, usd: D
 const sums = (m) => m.map((x) => (Array.isArray(x) ? x.reduce((a, b) => a + b, 0) : x)), ranked = (d) => d.usd > 0 && d.rank && d.rank <= Math.max(D.totals.repos, d.added ? 0 : d.rank);
 const NEVER = "No commit since January 2025 looks like an AI agent's work.";
 let shown = ALL, going = null, face = null; // going: the scan the visitor is watching, if any. face: what the check says now
-const faceOf = (d) => ({ repo: d.all ? "" : d.repo, no: !d.all && !d.added && ranked(d) ? `No. ${num(d.rank)}` : "", date: new Date(d.scannedAt).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long" }), payee: payee(D.families, d.fam), amount: usd(d.usd), words: inWords(d.usd), ink: "red",
+const faceOf = (d) => ({ repo: d.all ? "" : d.repo, no: !d.all && !d.added && ranked(d) ? `No. ${num(d.rank)}` : "", date: checkDate(d.scannedAt), payee: payee(D.families, d.fam), amount: usd(d.usd), words: inWords(d.usd), ink: "red",
   memo: d.usd <= 0 ? "No sign of AI agents since Jan 2025" : d.all ? `AI tokens, top ${num(D.totals.top)} repos, estimate` : "AI tokens since January 2025, estimate", months: sums(d.months), codes: codes(d.all ? D.totals.repos : ranked(d) ? d.rank : 0, d.commits, d.tokens) });
 const put = (id, t) => { const n = $(id); if (n.textContent !== t) n.textContent = t; };
 function fill(f = face, fresh) { // write what has changed; fresh: ink it in, as when a check is first written
@@ -65,13 +65,33 @@ const ready = () => $("#desk").classList.toggle("written", !shown.all && q.value
 const say = (t) => ($("#status").textContent = t), remark = (t) => ($("#note").textContent = t);
 function show(d, quiet) {
   const was = going?.j.repo; leave(); remark(""); shown = d; q.value = d.all ? "" : d.repo; fitName(); fill(faceOf(d), true); print(d); address(d.all ? "" : d.repo, was && !d.all && was !== d.repo && at === "/" + was);
+  if (LIVE && !d.added && ranked(d) && !d.pending) {
+    $("#estimate").replaceChildren(el("a", { href: "/" + d.repo, textContent: d.repo }), estimateText(d));
+  } else $("#estimate").replaceChildren();
+  // The initial structured description belongs only to the URL it came from.
+  const canonical = $('link[rel="canonical"]');
+  if (LIVE && canonical && new URL(canonical.href).pathname !== location.pathname) {
+    canonical.href = new URL(location.pathname, canonical.href).href;
+    $('script[type="application/ld+json"]')?.remove();
+    $('meta[name="description"]').content = $("#estimate").textContent || $("#lede").textContent;
+  }
   put("#title", `${d.repo}: ${d.usd > 0 ? `about ${usd(d.usd)} in AI tokens` : NEVER}`); document.title = d.all ? `${D.site}: what your favorite repos cost in AI tokens` : `${d.repo}: ${short(d.usd)} in AI tokens | ${D.site}`;
   list.querySelectorAll("[aria-current]").forEach((x) => x.removeAttribute("aria-current")); nodes.get(d.repo)?.firstChild.setAttribute("aria-current", "true");
   if (!quiet) $("#desk").scrollIntoView({ behavior: calm ? "auto" : "smooth" });
 }
 let turn = 0; // goes up whenever the visitor asks for something else, so a slow answer to what they asked before is dropped
+const linkedRow = (r) => LIVE && r.s != null && !r.x;
 async function open(repo, me = ++turn) {
-  try { const r = get(repo); r.d ??= await load(r.r); if (me !== turn) return; show(r.d); say(""); } catch { if (me === turn) say("That repo's check did not load. Try it again."); }
+  const r = get(repo);
+  try { r.d ??= await load(r.r); }
+  catch {
+    if (me !== turn) return;
+    // If the API is unavailable, the ranked page itself carries the check.
+    if (linkedRow(r) && location.pathname !== "/" + r.r) return location.assign("/" + r.r);
+    return say("That repo's check did not load. Try it again.");
+  }
+  if (me !== turn) return;
+  show(r.d); say("");
 }
 $("#all").onclick = () => { turn++; say(""); show(ALL); q.focus({ preventScroll: true }); };
 
@@ -82,8 +102,13 @@ const shareOf = (r) => pct(Math.min(1, (sort === "marked" ? r.sa : r.a) / Math.m
 const costOf = (r) => (sort === "marked" ? r.mk : r.u);
 function node(r) {
   let n = nodes.get(r.r); if (n) return n; const [own, name] = r.r.split("/");
-  const b = el("button", { type: "button", className: "row" }, el("span", { className: "rank" }), el("span", { className: "repo" }, own + "/", el("wbr"), el("b", { textContent: name })), el("span", { className: "cost" }), el("span", { className: "share" }), el("span", { className: "srank", textContent: r.s ? num(r.s) : "Yours" }));
-  b.onclick = () => open(r.r); n = el("li", {}, b); nodes.set(r.r, n); return n;
+  const link = linkedRow(r);
+  const b = el(link ? "a" : "button", { ...(link ? { href: "/" + r.r } : { type: "button" }), className: "row" }, el("span", { className: "rank" }), el("span", { className: "repo" }, own + "/", el("wbr"), el("b", { textContent: name })), el("span", { className: "cost" }), el("span", { className: "share" }), el("span", { className: "srank", textContent: r.s ? num(r.s) : "Yours" }));
+  b.onclick = (e) => {
+    if (link && (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+    e.preventDefault(); open(r.r);
+  };
+  n = el("li", {}, b); nodes.set(r.r, n); return n;
 }
 function render() {
   list.dataset.sort = sort; $("#cost-col").textContent = sort === "marked" ? "Marked token cost" : "Estimated token cost";
@@ -136,7 +161,7 @@ let steps; { // built once and then only updated, so a button keeps its focus
 }
 function leave() { if (going) clearTimeout(going.timer); going = null; $("#desk").classList.remove("going", "void"); $("#going").hidden = true; $("#bill").hidden = false; q.readOnly = false; $("#go").hidden = false; $("#heard").textContent = ""; $("#title").setAttribute("aria-live", "polite"); }
 function start(me) {
-  leave(); going = me; remark(""); say(""); $("#desk").classList.add("going"); $("#going").hidden = false; $("#bill").hidden = q.readOnly = $("#go").hidden = true; $("#title").setAttribute("aria-live", "off"); /* #heard says each stage once */
+  leave(); $("#estimate").replaceChildren(); going = me; remark(""); say(""); $("#desk").classList.add("going"); $("#going").hidden = false; $("#bill").hidden = q.readOnly = $("#go").hidden = true; $("#title").setAttribute("aria-live", "off"); /* #heard says each stage once */
   q.value = me.j.repo; fitName(); q.blur(); address(me.j.repo); $("#desk").scrollIntoView({ behavior: calm ? "auto" : "smooth" }); hear(me); draw();
 }
 // What the server last said, put on the check. The amount runs a little behind it, so it climbs instead of jumping.
@@ -283,11 +308,19 @@ theme.onclick = () => { root.dataset.theme = dark() ? "day" : "night"; try { loc
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", lit);
 
 document.addEventListener("touchstart", () => {}, { passive: true }); // without a listener, Safari shows no pressed state
+const entry = $("#entry");
+if (entry) {
+  const detail = JSON.parse(entry.textContent);
+  get(detail.repo).d = detail;
+}
+$("#fallback").remove(); $("#basis").remove();
 render(); lit(); attempt();
 document.fonts.load('20px "League Gothic"').then(() => { fill.was = null; fill(); }); document.fonts.ready.then(fitName);
 // A repo's own address, such as /openclaw/openclaw, opens on that repo, and scans it first if it is new.
 function arrive() {
   const m = LIVE && location.pathname.match(/^\/([A-Za-z0-9][\w.-]*)\/([\w.-]+?)\/?$/);
+  const row = m && get(m[1] + "/" + m[2]);
+  if (row) return open(row.r);
   if (m) { viaLink = true; q.value = `${m[1]}/${decodeURIComponent(m[2])}`; $("#find").requestSubmit(); } else { turn++; show(ALL, true); }
 }
 addEventListener("popstate", () => { if (location.pathname !== at) { at = location.pathname; say(""); arrive(); } });
