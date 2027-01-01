@@ -50,6 +50,10 @@ test("local HTML, social variants and sitemap agree without scans", async () => 
     };
     const home = await get("/"), xml = await get("/sitemap.xml");
     const paths = [...home.matchAll(/<li><a href="(\/[^"]+)">[^<]+<\/a> \$/g)].map(m => m[1]);
+    const data = JSON.parse(home.match(/id="data" type="application\/json">(.*?)<\/script>/)![1]);
+    expect(data.homeSummary).toContain("actual spending");
+    expect(home).toContain(`id="estimate">${data.homeSummary}</p>`);
+    expect(data.rows.filter((r: any) => !r.unlisted).map((r: any) => "/" + r.r)).toEqual(paths);
     expect(paths.length).toBeGreaterThan(0);
     expect(home).not.toContain('id="entry"');
     expect(home).toMatch(/<h1[^>]*>Estimated AI token costs/);

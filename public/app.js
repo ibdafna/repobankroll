@@ -65,9 +65,9 @@ const ready = () => $("#desk").classList.toggle("written", !shown.all && q.value
 const say = (t) => ($("#status").textContent = t), remark = (t) => ($("#note").textContent = t);
 function show(d, quiet) {
   const was = going?.j.repo; leave(); remark(""); shown = d; q.value = d.all ? "" : d.repo; fitName(); fill(faceOf(d), true); print(d); address(d.all ? "" : d.repo, was && !d.all && was !== d.repo && at === "/" + was);
-  if (LIVE && !d.added && ranked(d) && !d.pending) {
+  if (!d.all && !d.added && linkedRow(get(d.repo))) {
     $("#estimate").replaceChildren(el("a", { href: "/" + d.repo, textContent: d.repo }), estimateText(d));
-  } else $("#estimate").replaceChildren();
+  } else put("#estimate", LIVE && d.all ? D.homeSummary : "");
   // The initial structured description belongs only to the URL it came from.
   const canonical = $('link[rel="canonical"]');
   if (LIVE && canonical && new URL(canonical.href).pathname !== location.pathname) {
@@ -80,7 +80,7 @@ function show(d, quiet) {
   if (!quiet) $("#desk").scrollIntoView({ behavior: calm ? "auto" : "smooth" });
 }
 let turn = 0; // goes up whenever the visitor asks for something else, so a slow answer to what they asked before is dropped
-const linkedRow = (r) => LIVE && r.s != null && !r.x;
+const linkedRow = (r) => LIVE && r?.s != null && !r.x && !r.unlisted;
 async function open(repo, me = ++turn) {
   const r = get(repo);
   try { r.d ??= await load(r.r); }

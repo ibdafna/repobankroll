@@ -7,7 +7,7 @@ import { findLikely, classifier } from "./unmarked";
 import { TooBig, LIMITS, type Spent } from "./limits";
 import { logLine } from "./log";
 import { SINCE, run } from "./git";
-import { indexable, reading, sitemap } from "./search";
+import { homeSummary, indexable, reading, sitemap } from "./search";
 import { elsewhere } from "./home";
 import { gzipSync, gunzipSync } from "bun";
 
@@ -170,7 +170,8 @@ async function shell(ip: string, origin: string, repo?: string, front?: number) 
 async function renderHtml() {
   const all = getRanked(), sum = (f: (e: (typeof all)[0]) => number) => all.reduce((a, e) => a + f(e), 0);
   const data = {
-    families: FAMILIES, rows: all.filter((e) => e.usd > 0).map(row),
+    families: FAMILIES, homeSummary,
+    rows: all.filter((e) => e.usd > 0).map(e => indexable(e) ? row(e) : { ...row(e), unlisted: true }),
     totals: { repos: all.length, top: TOP_COUNT, commits: sum((e) => e.commits), signed: sum((e) => e.signed), usd: sum((e) => e.usd), tokens: sum((e) => e.tokens), effort: sum((e) => e.effort), fam: FAMILIES.map((_, f) => sum((e) => e.fam[f])), months: all.reduce((a: number[], e) => { perMonth(e.months).forEach((v, i) => (a[i] = (a[i] ?? 0) + Math.round(v))); return a; }, []), named: sum((e) => e.named * e.signed), quiet: all.filter((e) => e.usd <= 0).length, marked: sum((e) => e.marked), likely: sum((e) => e.likely?.commits ?? 0) },
     model: { commit: model.commit, squash: model.squash, merge: model.merge, points: (model as any).points, records: (model as any).records, sources: (model as any).sources, mix: model.mix, size: model.size, catch: (model as any).catch },
     unmarked: LIKELY.meta,

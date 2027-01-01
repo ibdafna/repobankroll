@@ -17,10 +17,12 @@ ${paths.map(path => `<url><loc>${esc(origin + path)}</loc></url>`).join("\n")}
 
 const prices = "We estimate tokens from the size of each change and the codebase, then apply public list prices. These estimates do not measure actual spending.";
 
+export const homeSummary = `The ranking includes commits marked by AI agents and an estimate for unmarked work since January 2025. ${prices}`;
+
 export function reading(ranked: Entry[], repo?: string, entry?: Entry) {
   if (!repo) return {
     heading: "Estimated AI token costs for GitHub’s most starred repos",
-    summary: `The ranking includes commits marked by AI agents and an estimate for unmarked work since January 2025. ${prices}`,
+    summary: homeSummary,
     rows: ranked.filter(indexable).map(e => `<li><a href="/${esc(e.repo)}">${esc(e.repo)}</a> ${long(e.usd)}</li>`).join(""),
   };
   const rows = '<li><a href="/#ranking">View the full ranking</a></li>';
